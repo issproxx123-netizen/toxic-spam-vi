@@ -1,0 +1,12 @@
+pandas
+scikit-learn
+matplotlib
+seaborn
+transformers
+datasets
+peft
+accelerate
+underthesea
+huggingface_hub
+google-api-python-client
+playwright
