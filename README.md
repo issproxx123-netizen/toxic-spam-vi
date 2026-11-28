@@ -49,5 +49,7 @@ python src/summarize_scratch.py
 | TextCNN (tự train) | 0,6653 ± 0,014 | 0,7808 ± 0,010 |
 | BiLSTM (tự train) | 0,6822 ± 0,021 | 0,7957 ± 0,009 |
 | PhoBERT + LoRA (tham khảo) | 0,7284 ± 0,011 | 0,8426 ± 0,005 |
-SVM đã tinh chỉnh trên tập validation
+
+*SVM đã tinh chỉnh trên tập validation.*
+
 Dữ liệu và mô hình không được đưa lên repo, chạy các lệnh trên để tạo lại.
