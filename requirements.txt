@@ -10,3 +10,4 @@ underthesea
 huggingface_hub
 google-api-python-client
 playwright
+streamlit

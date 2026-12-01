@@ -16,6 +16,7 @@ ap.add_argument("--maxlen", type=int, default=128)
 ap.add_argument("--minfreq", type=int, default=2)
 ap.add_argument("--epochs", type=int, default=15)
 ap.add_argument("--final", action="store_true")           # có cờ này mới đo trên tập TEST
+ap.add_argument("--save", action="store_true")            # chỉ lưu mô hình cho demo
 a = ap.parse_args()
 
 tag = (f"{a.task}_{a.model}_e{a.emb}_h{a.hid}_d{a.drop:g}_lr{a.lr:g}"
@@ -108,6 +109,13 @@ hp = {"task": a.task, "model": a.model, "emb": a.emb, "hid": a.hid, "drop": a.dr
       "lr": a.lr, "batch": a.batch, "maxlen": a.maxlen, "minfreq": a.minfreq,
       "w1": a.w1, "seed": a.seed}
 print(f"{tag}: val macro F1 tốt nhất = {best:.4f} (epoch {best_ep})")
+
+if a.save:                                                # lưu mô hình cho demo rồi dừng
+    os.makedirs("models/final", exist_ok=True)
+    torch.save({"state": model.state_dict(), "vocab": vocab, "hp": hp},
+               f"models/final/{a.task}_{a.model}.pt")
+    print("Đã lưu mô hình vào models/final/")
+    raise SystemExit
 
 if not a.final:                                           # chế độ tinh chỉnh: chỉ dùng VAL
     append("results/tuning.csv", {**hp, "best_epoch": best_ep, "val_f1": round(best, 4)})
