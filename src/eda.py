@@ -1,10 +1,11 @@
 import os
 import pandas as pd
 import matplotlib.pyplot as plt
+from paths import DATA, RES
 
-os.makedirs("results", exist_ok=True)
+os.makedirs(RES, exist_ok=True)
 for task in ["toxic", "spam"]:
-    df = pd.read_csv(f"data/processed/{task}.csv")
+    df = pd.read_csv(f"{DATA}/{task}.csv")
     df["n_words"] = df["text"].str.split().str.len()
     print(f"\n=== {task}: {len(df)} mẫu ===")
     print(df["label"].value_counts(normalize=True).round(3))
@@ -13,5 +14,5 @@ for task in ["toxic", "spam"]:
     df["label"].value_counts().sort_index().plot.bar(ax=ax[0], title=f"{task}: số lượng theo nhãn")
     df["n_words"].clip(upper=200).plot.hist(bins=40, ax=ax[1], title="Độ dài (số từ)")
     plt.tight_layout()
-    plt.savefig(f"results/eda_{task}.png", dpi=120)
+    plt.savefig(f"{RES}/eda_{task}.png", dpi=120)
     plt.close()

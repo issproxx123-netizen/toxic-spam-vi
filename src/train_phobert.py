@@ -1,6 +1,7 @@
 import sys, os
 import numpy as np, pandas as pd, torch
 from underthesea import word_tokenize
+from paths import DATA, RES, MODELS
 from datasets import Dataset
 from sklearn.metrics import (f1_score, accuracy_score,
                              precision_recall_fscore_support, classification_report)
@@ -12,15 +13,17 @@ task = sys.argv[1]
 seed = int(sys.argv[2]) if len(sys.argv) > 2 else 42
 w1 = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0     # trọng số của nhãn 1
 epochs = int(sys.argv[4]) if len(sys.argv) > 4 else 3
+batch = int(sys.argv[5]) if len(sys.argv) > 5 else 16     # giảm nếu hết VRAM (xem hw_profile.py --probe-phobert)
+maxlen = int(sys.argv[6]) if len(sys.argv) > 6 else 128
 tag = f"{task}_s{seed}_w{w1:g}_e{epochs}"
 set_seed(seed)
 
-seg_path = f"data/processed/{task}_seg.csv"                # lưu cache để khỏi tách từ lại
+seg_path = f"{DATA}/{task}_seg.csv"                # lưu cache để khỏi tách từ lại
 if os.path.exists(seg_path):
     df = pd.read_csv(seg_path)
 else:
     print("Đang tách từ tiếng Việt (chỉ lần đầu)...")
-    df = pd.read_csv(f"data/processed/{task}.csv")
+    df = pd.read_csv(f"{DATA}/{task}.csv")
     df["seg"] = df["text"].map(lambda x: word_tokenize(x, format="text"))
     df.to_csv(seg_path, index=False, encoding="utf-8-sig")
 
@@ -28,7 +31,7 @@ tok = AutoTokenizer.from_pretrained("vinai/phobert-base")
 def make(split):
     d = df[df["split"] == split][["seg", "label"]].rename(columns={"label": "labels"})
     ds = Dataset.from_pandas(d.reset_index(drop=True))
-    return ds.map(lambda b: tok(b["seg"], truncation=True, max_length=128),
+    return ds.map(lambda b: tok(b["seg"], truncation=True, max_length=maxlen),
                   batched=True, remove_columns=["seg"])
 train_ds, val_ds, test_ds = make("train"), make("val"), make("test")
 
@@ -50,8 +53,8 @@ class WTrainer(Trainer):
         return (loss, out) if return_outputs else loss
 
 args = TrainingArguments(
-    output_dir=f"models/runs/{tag}", num_train_epochs=epochs, learning_rate=2e-4,
-    per_device_train_batch_size=16, per_device_eval_batch_size=32, fp16=True,
+    output_dir=f"{MODELS}/runs/{tag}", num_train_epochs=epochs, learning_rate=2e-4,
+    per_device_train_batch_size=batch, per_device_eval_batch_size=32, fp16=True,
     eval_strategy="epoch", save_strategy="epoch", save_total_limit=1,
     load_best_model_at_end=True, metric_for_best_model="f1_macro",
     logging_steps=100, report_to="none", seed=seed)
@@ -70,10 +73,10 @@ p, r, f, _ = precision_recall_fscore_support(y, pred, labels=[1], zero_division=
 row = {"tag": tag, "task": task, "seed": seed, "w1": w1, "epochs": epochs,
        "acc": accuracy_score(y, pred), "f1_macro": f1_score(y, pred, average="macro"),
        "p1": p[0], "r1": r[0], "f1_1": f[0]}
-os.makedirs("results", exist_ok=True)
-mp = "results/metrics.csv"
+os.makedirs(RES, exist_ok=True)
+mp = f"{RES}/metrics.csv"
 pd.DataFrame([row]).to_csv(mp, mode="a", header=not os.path.exists(mp), index=False)
 
 test_df = df[df["split"] == "test"].reset_index(drop=True)
 test_df[["text", "label"]].assign(pred=pred).to_csv(
-    f"results/pred_{tag}.csv", index=False, encoding="utf-8-sig")
+    f"{RES}/pred_{tag}.csv", index=False, encoding="utf-8-sig")

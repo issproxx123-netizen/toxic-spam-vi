@@ -3,9 +3,10 @@ import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.svm import LinearSVC
 from sklearn.metrics import f1_score, accuracy_score, precision_recall_fscore_support
+from paths import DATA, RES
 
 task = sys.argv[1]                       # toxic | spam
-df = pd.read_csv(f"data/processed/{task}.csv")
+df = pd.read_csv(f"{DATA}/{task}.csv")
 tr, va, te = (df[df["split"] == s] for s in ["train", "val", "test"])
 
 rows = []
@@ -31,5 +32,5 @@ print({"acc": round(accuracy_score(y, pred), 4),
        "f1_macro": round(f1_score(y, pred, average="macro"), 4),
        "p1": round(p[0], 4), "r1": round(r[0], 4), "f1_1": round(f1c[0], 4)})
 
-os.makedirs("results", exist_ok=True)
-res.to_csv(f"results/tuning_svm_{task}.csv", index=False)
+os.makedirs(RES, exist_ok=True)
+res.to_csv(f"{RES}/tuning_svm_{task}.csv", index=False)

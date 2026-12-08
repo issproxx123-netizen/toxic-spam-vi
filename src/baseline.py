@@ -4,9 +4,10 @@ import matplotlib.pyplot as plt
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.svm import LinearSVC
 from sklearn.metrics import classification_report, ConfusionMatrixDisplay
+from paths import DATA, RES
 
 task = sys.argv[1]
-df = pd.read_csv(f"data/processed/{task}.csv")
+df = pd.read_csv(f"{DATA}/{task}.csv")
 tr, va, te = (df[df["split"] == s] for s in ["train", "val", "test"])
 
 vec = TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True)
@@ -17,6 +18,6 @@ for name, d in [("VAL", va), ("TEST", te)]:
     print(f"==== {name} ====")
     print(classification_report(d["label"], pred, digits=4))
 
-os.makedirs("results", exist_ok=True)
+os.makedirs(RES, exist_ok=True)
 ConfusionMatrixDisplay.from_predictions(te["label"], pred)
-plt.savefig(f"results/cm_baseline_{task}.png", dpi=120)
+plt.savefig(f"{RES}/cm_baseline_{task}.png", dpi=120)

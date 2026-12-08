@@ -1,6 +1,7 @@
 import re, unicodedata
 import joblib, torch, torch.nn as nn
 import streamlit as st
+from paths import MODELS
 from ui_parts import (CSS, header_html, empty_html, verdict_html, models_html,
                       text_html, footer_html, contributions, highlight_html)
 
@@ -33,10 +34,10 @@ class BiLSTM(nn.Module):
 
 @st.cache_resource
 def load_all():
-    svm = {t: joblib.load(f"models/final/svm_{t}.joblib") for t in ["toxic", "spam"]}
+    svm = {t: joblib.load(f"{MODELS}/final/svm_{t}.joblib") for t in ["toxic", "spam"]}
     lstm = {}
     for t in ["toxic", "spam"]:
-        ck = torch.load(f"models/final/{t}_bilstm.pt", map_location="cpu", weights_only=True)
+        ck = torch.load(f"{MODELS}/final/{t}_bilstm.pt", map_location="cpu", weights_only=True)
         hp = ck["hp"]
         m = BiLSTM(len(ck["vocab"]), hp["emb"], hp["hid"], hp["drop"])
         m.load_state_dict(ck["state"])
