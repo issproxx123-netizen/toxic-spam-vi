@@ -7,6 +7,8 @@ PRODUCT_URLS = [
 ]
 SCROLL_TIMES = 15
 OUT_DIR = "data/raw/shop_json"
+if any("DÁN_LINK" in u for u in PRODUCT_URLS):
+    raise SystemExit("Hãy thay PRODUCT_URLS bằng link sản phẩm thật trước khi chạy.")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 with sync_playwright() as p:

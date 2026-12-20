@@ -1,4 +1,4 @@
-import re, unicodedata
+import json, os, re, unicodedata
 import joblib, torch, torch.nn as nn
 import streamlit as st
 from paths import MODELS
@@ -35,7 +35,7 @@ class BiLSTM(nn.Module):
 @st.cache_resource
 def load_all():
     svm = {t: joblib.load(f"{MODELS}/final/svm_{t}.joblib") for t in ["toxic", "spam"]}
-    lstm = {}
+    lstm, ens = {}, {}
     for t in ["toxic", "spam"]:
         ck = torch.load(f"{MODELS}/final/{t}_bilstm.pt", map_location="cpu", weights_only=True)
         hp = ck["hp"]
@@ -43,32 +43,55 @@ def load_all():
         m.load_state_dict(ck["state"])
         m.eval()
         lstm[t] = (m, ck["vocab"], hp["maxlen"])
-    return svm, lstm
+        ep = f"{MODELS}/final/ensemble_{t}.json"
+        if os.path.exists(ep):
+            with open(ep, encoding="utf-8") as f:
+                ens[t] = json.load(f)
+    return svm, lstm, ens
 
 
-svm, lstm = load_all()
+svm, lstm, ens = load_all()
 
 
-def lstm_prob(task, text):
+def lstm_out(task, text):
     m, vocab, maxlen = lstm[task]
     ids = [vocab.get(w, 1) for w in text.split()][:maxlen] or [1]
     with torch.no_grad():
-        return torch.softmax(m(torch.tensor([ids])), dim=1)[0, 1].item()
+        lo = m(torch.tensor([ids]))
+        prob = torch.softmax(lo, dim=1)[0, 1].item()
+        logit_diff = (lo[0, 1] - lo[0, 0]).item()
+    return prob, logit_diff
+
+
+def ensemble_pred(task, svm_score, lstm_logit_diff):
+    cfg = ens.get(task)
+    if not cfg:
+        return None
+    zs = (svm_score - cfg["mu_svm"]) / (cfg["sd_svm"] or 1.0)
+    zl = (lstm_logit_diff - cfg["mu_lstm"]) / (cfg["sd_lstm"] or 1.0)
+    score = cfg["w_svm"] * zs + (1.0 - cfg["w_svm"]) * zl
+    return int(score >= cfg["threshold"])
 
 
 def analyze(raw):
     c = clean(raw)
     words = c.split()
-    r = {"raw": raw}
+    r = {"raw": raw, "short": len(words) < 2}
     for task in ["toxic", "spam"]:
         vec, clf = svm[task]
-        r[task + "_svm"] = int(clf.predict(vec.transform([c]))[0])
-        p = lstm_prob(task, c)
+        X = vec.transform([c])
+        s_svm = float(clf.decision_function(X)[0])
+        r[task + "_svm"] = int(clf.predict(X)[0])
+        p, ld = lstm_out(task, c)
         r[task + "_p"] = p
         r[task + "_lstm"] = int(p >= 0.5)
+        r[task + "_ens"] = ensemble_pred(task, s_svm, ld)
+    # Độc hại: SVM (0.7216) tốt nhất trong nhóm tự train; Spam: Ghép SVM+BiLSTM (0.7992) tốt nhất
+    r["toxic_verdict"] = bool(r["toxic_svm"])
+    r["spam_verdict"] = bool(r["spam_ens"] if r["spam_ens"] is not None else r["spam_lstm"])
     zeros = [0.0] * len(words)
-    tox_c = contributions(*svm["toxic"], words, c) if r["toxic_svm"] else zeros
-    spam_c = contributions(*svm["spam"], words, c) if r["spam_svm"] else zeros
+    tox_c = contributions(*svm["toxic"], words, c) if r["toxic_verdict"] else zeros
+    spam_c = contributions(*svm["spam"], words, c) if r["spam_verdict"] else zeros
     r["hl"], r["kinds"] = highlight_html(words, tox_c, spam_c)
     return r
 
@@ -114,12 +137,15 @@ with right:
         if res["raw"] != st.session_state["text"]:
             st.markdown('<p class="stale">Bình luận đã thay đổi. Bấm Kiểm tra bình luận để cập nhật kết quả.</p>',
                         unsafe_allow_html=True)
-        tox = bool(res["toxic_svm"])        # độc hại: dùng SVM (tốt nhất trong nhóm tự train)
-        spam = bool(res["spam_lstm"])       # spam: dùng BiLSTM (tốt nhất trong nhóm tự train)
+        if res.get("short"):
+            st.markdown('<p class="stale">Bình luận quá ngắn (dưới 2 từ sau khi làm sạch), kết quả chỉ mang tính tham khảo.</p>',
+                        unsafe_allow_html=True)
+        tox = res["toxic_verdict"]
+        spam = res["spam_verdict"]
         st.markdown(
             verdict_html(tox, spam)
             + models_html(res["toxic_svm"], res["toxic_lstm"], res["toxic_p"],
-                          res["spam_svm"], res["spam_lstm"], res["spam_p"])
+                          res["spam_svm"], res["spam_lstm"], res["spam_p"], res["spam_ens"])
             + text_html(res["hl"], res["kinds"]),
             unsafe_allow_html=True)
 

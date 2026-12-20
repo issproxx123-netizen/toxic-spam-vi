@@ -86,21 +86,27 @@ def _pill(kind, flag, conf=None, main=False):
     return f'<span class="{cls}">{"Có" if flag else "Không"}{extra}</span>'
 
 
-def models_html(tox_svm, tox_lstm, p_tox, spam_svm, spam_lstm, p_spam):
+def models_html(tox_svm, tox_lstm, p_tox, spam_svm, spam_lstm, p_spam, spam_ens=None):
     c_tox = p_tox if tox_lstm else 1 - p_tox          # độ chắc chắn của BiLSTM
     c_spam = p_spam if spam_lstm else 1 - p_spam
+    if spam_ens is not None:
+        spam_ens_cell = _pill("spam", spam_ens, None, True)
+        spam_lstm_cell = _pill("spam", spam_lstm, c_spam, False)
+    else:
+        spam_ens_cell = '<span class="note">—</span>'
+        spam_lstm_cell = _pill("spam", spam_lstm, c_spam, True)
     rows = (
         f'<tr><th scope="row">Độc hại</th><td>{_pill("tox", tox_svm, None, True)}</td>'
-        f'<td>{_pill("tox", tox_lstm, c_tox)}</td></tr>'
+        f'<td>{_pill("tox", tox_lstm, c_tox)}</td><td><span class="note">—</span></td></tr>'
         f'<tr><th scope="row">Spam</th><td>{_pill("spam", spam_svm)}</td>'
-        f'<td>{_pill("spam", spam_lstm, c_spam, True)}</td></tr>'
+        f'<td>{spam_lstm_cell}</td><td>{spam_ens_cell}</td></tr>'
     )
-    notes = ["Viền đậm là mô hình dùng cho kết luận. Phần trăm là độ chắc chắn của BiLSTM."]
+    notes = ["Viền đậm là mô hình dùng cho kết luận (Độc hại: SVM; Spam: Ghép SVM+BiLSTM). Phần trăm là độ chắc chắn của BiLSTM."]
     diff = [n for n, a, b in [("độc hại", tox_svm, tox_lstm), ("spam", spam_svm, spam_lstm)] if a != b]
     if diff:
         notes.append("SVM và BiLSTM chưa thống nhất về " + " và ".join(diff) + ".")
     return ('<div class="panel"><div class="ptitle">Từng mô hình nhận định</div>'
-            '<table class="models"><thead><tr><th></th><th>SVM</th><th>BiLSTM</th></tr></thead>'
+            '<table class="models"><thead><tr><th></th><th>SVM</th><th>BiLSTM</th><th>Ghép</th></tr></thead>'
             f'<tbody>{rows}</tbody></table><p class="note">{" ".join(notes)}</p></div>')
 
 

@@ -5,11 +5,14 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
 # ===== CẤU HÌNH =====
-API_KEY = "API_KEY_CỦA_TÔI"
+API_KEY = os.environ.get("YOUTUBE_API_KEY", "API_KEY_CỦA_TÔI")
 VIDEO_IDS = ["r1rmnvgJcI4", "TUVipEntCMM"]
 MAX_PER_VIDEO = 1000
 OUTPUT = "data/raw/youtube_comments.csv"
 # ====================
+
+if API_KEY == "API_KEY_CỦA_TÔI":
+    raise SystemExit("Chưa đặt YOUTUBE_API_KEY (biến môi trường hoặc sửa biến API_KEY trong file).")
 
 youtube = build("youtube", "v3", developerKey=API_KEY)
 
