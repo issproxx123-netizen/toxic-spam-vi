@@ -1,0 +1,6 @@
+﻿mô hình,val_f1_macro,test_f1_macro,p1,r1
+SVM (ngưỡng mặc định),0.8176,0.7948,0.746,0.586
+SVM (ngưỡng chọn trên val),0.8199,0.7958,0.746,0.589
+BiLSTM (ngưỡng mặc định),0.799,0.7809,0.633,0.654
+BiLSTM (ngưỡng chọn trên val),0.7958,0.7832,0.651,0.639
+Ghép w_svm=0.8,0.8252,0.8073,0.709,0.658

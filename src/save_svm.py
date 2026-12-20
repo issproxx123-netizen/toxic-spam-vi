@@ -22,8 +22,11 @@ def load_cfg(task):
 
 os.makedirs(f"{MODELS}/final", exist_ok=True)
 for task in ["toxic", "spam"]:
+    p = f"{DATA}/{task}.csv"
+    if not os.path.exists(p):
+        continue
     c = load_cfg(task)
-    tr = pd.read_csv(f"{DATA}/{task}.csv").query("split == 'train'")
+    tr = pd.read_csv(p).query("split == 'train'")
     vec = TfidfVectorizer(ngram_range=c["ng"], min_df=c["mindf"], sublinear_tf=True)
     clf = LinearSVC(C=c["C"], class_weight=c["cw"]).fit(vec.fit_transform(tr["text"]), tr["label"])
     joblib.dump((vec, clf), f"{MODELS}/final/svm_{task}.joblib")

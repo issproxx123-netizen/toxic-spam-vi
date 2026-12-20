@@ -86,9 +86,17 @@ def _pill(kind, flag, conf=None, main=False):
     return f'<span class="{cls}">{"Có" if flag else "Không"}{extra}</span>'
 
 
-def models_html(tox_svm, tox_lstm, p_tox, spam_svm, spam_lstm, p_spam, spam_ens=None):
+def models_html(tox_svm, tox_lstm, p_tox, spam_svm, spam_lstm, p_spam, spam_ens=None, tox_ens=None):
     c_tox = p_tox if tox_lstm else 1 - p_tox          # độ chắc chắn của BiLSTM
     c_spam = p_spam if spam_lstm else 1 - p_spam
+    if tox_ens is not None:
+        tox_svm_cell = _pill("tox", tox_svm, None, False)
+        tox_ens_cell = _pill("tox", tox_ens, None, True)
+        tox_main = "Ghép SVM+BiLSTM"
+    else:
+        tox_svm_cell = _pill("tox", tox_svm, None, True)
+        tox_ens_cell = '<span class="note">—</span>'
+        tox_main = "SVM"
     if spam_ens is not None:
         spam_ens_cell = _pill("spam", spam_ens, None, True)
         spam_lstm_cell = _pill("spam", spam_lstm, c_spam, False)
@@ -96,12 +104,12 @@ def models_html(tox_svm, tox_lstm, p_tox, spam_svm, spam_lstm, p_spam, spam_ens=
         spam_ens_cell = '<span class="note">—</span>'
         spam_lstm_cell = _pill("spam", spam_lstm, c_spam, True)
     rows = (
-        f'<tr><th scope="row">Độc hại</th><td>{_pill("tox", tox_svm, None, True)}</td>'
-        f'<td>{_pill("tox", tox_lstm, c_tox)}</td><td><span class="note">—</span></td></tr>'
+        f'<tr><th scope="row">Độc hại</th><td>{tox_svm_cell}</td>'
+        f'<td>{_pill("tox", tox_lstm, c_tox)}</td><td>{tox_ens_cell}</td></tr>'
         f'<tr><th scope="row">Spam</th><td>{_pill("spam", spam_svm)}</td>'
         f'<td>{spam_lstm_cell}</td><td>{spam_ens_cell}</td></tr>'
     )
-    notes = ["Viền đậm là mô hình dùng cho kết luận (Độc hại: SVM; Spam: Ghép SVM+BiLSTM). Phần trăm là độ chắc chắn của BiLSTM."]
+    notes = [f"Viền đậm là mô hình dùng cho kết luận (Độc hại: {tox_main}; Spam: Ghép SVM+BiLSTM). Phần trăm là độ chắc chắn của BiLSTM."]
     diff = [n for n, a, b in [("độc hại", tox_svm, tox_lstm), ("spam", spam_svm, spam_lstm)] if a != b]
     if diff:
         notes.append("SVM và BiLSTM chưa thống nhất về " + " và ".join(diff) + ".")

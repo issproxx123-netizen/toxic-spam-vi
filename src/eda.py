@@ -5,7 +5,10 @@ from paths import DATA, RES
 
 os.makedirs(RES, exist_ok=True)
 for task in ["toxic", "spam"]:
-    df = pd.read_csv(f"{DATA}/{task}.csv")
+    p = f"{DATA}/{task}.csv"
+    if not os.path.exists(p):
+        continue
+    df = pd.read_csv(p)
     df["n_words"] = df["text"].str.split().str.len()
     print(f"\n=== {task}: {len(df)} mẫu ===")
     print(df["label"].value_counts(normalize=True).round(3))

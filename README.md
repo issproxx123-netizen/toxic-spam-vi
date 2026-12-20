@@ -54,15 +54,23 @@ python src/error_stats.py results/pred_toxic_s1_w3_e3.csv
 python src/label_errors.py results/errors_toxic_s1_w3_e3.csv
 ```
 
-## Mở rộng dữ liệu mạng xã hội (tùy chọn `VARIANT=plus`)
+## Mở rộng dữ liệu mạng xã hội (`VARIANT=social` và `VARIANT=plus`)
+1. Đánh giá trực tiếp trên bình luận mạng xã hội (`ViHSD`, 29.798 mẫu sau làm sạch):
 ```
 python src/download_vihsd.py
+python src/prepare_social.py
+```
+Đặt `$env:VARIANT = "social"` (hoặc `set VARIANT=social`) rồi chạy `baseline.py toxic`, `tune_svm.py toxic`, `save_svm.py`, `run_tuning.py`, `train_scratch.py`, `ensemble.py toxic`; kết quả lưu tại `results_social/`.
+
+2. Thử nghiệm gộp dữ liệu mạng xã hội (`ViHSD` + bình luận YouTube) vào tập train `ViCTSD`:
+```
 python src/hw_profile.py --probe-phobert
 python src/build_more_data.py --tasks toxic,spam --vihsd both --crawled-toxic data/raw/youtube_comments.csv --max-train auto
 ```
-Sau đó đặt biến môi trường (`$env:VARIANT = "plus"` trên PowerShell hoặc `set VARIANT=plus` trên CMD) và chạy lại các script huấn luyện; kết quả lưu riêng tại `results_plus/` mà không ghi đè tập gốc.
+Đặt `$env:VARIANT = "plus"` rồi chạy lại các script huấn luyện; kết quả lưu tại `results_plus/`.
 
 ## Demo Streamlit
+Ứng dụng gồm 2 tab: kiểm tra 1 bình luận (hỗ trợ chọn mô hình độc hại **Tin tức ViCTSD** hoặc **Mạng xã hội ViHSD**, tô màu từ khóa ảnh hưởng) và kiểm tra hàng loạt file CSV (`youtube_comments.csv` hoặc file tải lên).
 ```
 python src/check_saved.py
 streamlit run src/app.py
@@ -70,7 +78,7 @@ streamlit run src/app.py
 
 ## Kết quả (macro F1 trên tập test)
 
-### 1. Tập dữ liệu gốc (`ViCTSD` / `ViSpamReviews`)
+### 1. Tập dữ liệu chuẩn (`ViCTSD` — báo điện tử; `ViSpamReviews` — sàn TMĐT)
 | Mô hình | Độc hại (ViCTSD) | Spam (ViSpamReviews) |
 |---|---|---|
 | TF-IDF + SVM (đã tinh chỉnh) | **0,7216** | 0,7661 |
@@ -79,9 +87,17 @@ streamlit run src/app.py
 | Ghép SVM + BiLSTM (seed 1, ngưỡng chọn trên val) | 0,7116 (`w_svm=1.0`) | **0,7992** (`w_svm=0.3`) |
 | PhoBERT + LoRA (tham khảo, 3 seeds) | 0,7284 ± 0,0110 | 0,8426 ± 0,0054 |
 
-*Ghi chú: ở bài toán spam, ghép `0.3 * SVM + 0.7 * BiLSTM` vượt cả BiLSTM (`0,7871`) và SVM (`0,7613`) trên cùng cách chỉnh ngưỡng val. Ở bài toán độc hại, SVM đơn lẻ mặc định (`0,7216`) vẫn đạt hiệu quả tốt nhất trong nhóm tự train.*
+*Ghi chú: ở bài toán spam, ghép `0.3 * SVM + 0.7 * BiLSTM` vượt cả BiLSTM (`0,7871`) và SVM (`0,7613`) trên cùng cách chỉnh ngưỡng val. Ở bài toán độc hại trên `ViCTSD`, SVM đơn lẻ mặc định (`0,7216`) đạt hiệu quả tốt nhất trong nhóm tự train.*
 
-### 2. Thử nghiệm mở rộng dữ liệu mạng xã hội cho bài toán Độc hại (giữ nguyên val/test ViCTSD)
+### 2. Đánh giá trực tiếp trên bình luận mạng xã hội (`ViHSD`, `VARIANT=social`)
+| Mô hình | Test macro F1 |
+|---|---|
+| TF-IDF + SVM (mặc định / tinh chỉnh) | 0,7831 / 0,7948 |
+| TextCNN (tự train, 5 seeds) | 0,7787 ± 0,0033 |
+| BiLSTM (tự train, 5 seeds) | 0,7785 ± 0,0059 |
+| Ghép SVM + BiLSTM (`w_svm=0.8`, ngưỡng val) | **0,8073** |
+
+### 3. Thử nghiệm gộp dữ liệu mạng xã hội vào tập train `ViCTSD` (giữ nguyên val/test `ViCTSD`)
 | Biến thể dữ liệu train | Mô hình | Test macro F1 |
 |---|---|---|
 | Gốc `ViCTSD` (6.963 mẫu) | TF-IDF + SVM | **0,7216** |
