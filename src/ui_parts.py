@@ -1,121 +1,82 @@
+"""Các thành phần trình bày dùng chung cho ứng dụng Streamlit."""
 import html
-
-CSS_RAW = """
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap');
-.stApp, .stMarkdown, .stTextArea textarea, .stButton button { font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif !important; }
-.stApp { background: #F3F5F9; color: #17233B; }
-#MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] { display: none !important; }
-header[data-testid="stHeader"] { background: transparent; height: 0; }
-.block-container { max-width: 1080px; padding: 2.6rem 1.5rem 3rem; }
-.title { font-size: 2.1rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; color: #17233B; margin: 0 0 .5rem; }
-.sub { font-size: 1.05rem; line-height: 1.55; color: #5B6780; max-width: 60ch; margin: 0 0 1.8rem; }
-.stTextArea label p { font-weight: 600; font-size: .98rem; color: #17233B; }
-.stTextArea div[data-baseweb="textarea"], .stTextArea div[data-baseweb="base-input"] { background: #FFFFFF !important; border-radius: 14px !important; }
-.stTextArea div[data-baseweb="textarea"] { border: 1.5px solid #D9DFEA !important; }
-.stTextArea div[data-baseweb="textarea"]:focus-within { border-color: #17233B !important; box-shadow: 0 0 0 3px rgba(23,35,59,.14) !important; }
-.stTextArea textarea { font-size: 1.02rem !important; line-height: 1.6 !important; color: #17233B !important; padding: 14px 16px !important; }
-.stButton > button { width: 100%; border-radius: 12px; font-weight: 600; padding: .62rem 1rem; border: 1.5px solid #D9DFEA; background: #FFFFFF; color: #17233B; }
-.stButton > button p { margin: 0; color: inherit; }
-.stButton > button:hover { border-color: #17233B; color: #17233B; }
-.stButton > button:focus-visible { outline: 3px solid #17233B; outline-offset: 2px; }
-.stButton > button[kind="primary"], .stButton > button[data-testid="stBaseButton-primary"] { background: #17233B; border-color: #17233B; color: #FFFFFF; }
-.stButton > button[kind="primary"] p, .stButton > button[data-testid="stBaseButton-primary"] p { color: #FFFFFF !important; }
-.stButton > button[kind="primary"]:hover, .stButton > button[data-testid="stBaseButton-primary"]:hover { background: #24345A; border-color: #24345A; }
-.eg-title { margin: 1.3rem 0 .5rem; font-size: .92rem; font-weight: 600; color: #5B6780; }
-.empty { border: 1.5px dashed #BAC4D6; border-radius: 16px; padding: 28px 24px; color: #5B6780; line-height: 1.6; }
-.empty b { display: block; color: #17233B; font-size: 1.1rem; margin-bottom: .3rem; }
-.stale { background: #FFF4D6; color: #6B4A00; border-radius: 10px; padding: 9px 12px; font-size: .9rem; margin: 0 0 12px; }
-.verdict { border-radius: 16px; padding: 22px 24px; background: var(--tint); border-left: 8px solid var(--bar); }
-.verdict .word { font-size: 2.5rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--txt); }
-.verdict .desc { margin-top: .55rem; font-size: 1rem; line-height: 1.5; color: #25314B; max-width: 46ch; }
-.verdict.ok { --tint: #E4F4EF; --bar: #1F8A70; --txt: #0F5C49; }
-.verdict.spam { --tint: #FBF0DA; --bar: #D9962A; --txt: #7A4F08; }
-.verdict.toxic { --tint: #FBE7E4; --bar: #C0392B; --txt: #A12B20; }
-.panel { background: #FFFFFF; border: 1px solid #D9DFEA; border-radius: 12px; padding: 16px 20px; margin-top: 14px; }
-.panel .ptitle { font-size: .92rem; font-weight: 600; color: #5B6780; margin-bottom: .45rem; }
-.models { width: 100%; border-collapse: collapse; font-size: .95rem; }
-.models th, .models td { padding: 9px 6px; text-align: left; border-bottom: 1px solid #E7EBF3; }
-.models thead th { color: #5B6780; font-weight: 500; font-size: .85rem; }
-.models tbody th { font-weight: 600; }
-.models tbody tr:last-child th, .models tbody tr:last-child td { border-bottom: none; }
-.pill { display: inline-block; padding: 3px 11px; border-radius: 999px; font-weight: 600; font-size: .88rem; border: 1.5px solid transparent; }
-.pill.no { background: #E9F5F1; color: #146C57; }
-.pill.yes.tox { background: #FBE7E4; color: #A12B20; }
-.pill.yes.spam { background: #FBF0DA; color: #7A4F08; }
-.pill.main { border-color: #17233B; }
-.pill .pp { font-weight: 500; margin-left: 5px; opacity: .85; }
-.note { color: #5B6780; font-size: .85rem; line-height: 1.5; margin: .65rem 0 0; }
-.hl { font-size: 1.06rem; line-height: 2.1; color: #17233B; }
-.hl .w { padding: 2px 4px; border-radius: 5px; }
-.legend { margin-top: .5rem; font-size: .85rem; color: #5B6780; display: flex; flex-wrap: wrap; gap: 6px 18px; }
-.legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.foot { margin-top: 2.2rem; font-size: .85rem; line-height: 1.55; color: #5B6780; max-width: 78ch; }
-"""
-# bỏ xuống dòng và thụt lề để Streamlit không hiểu nhầm là Markdown
-CSS = "<style>" + "".join(l.strip() for l in CSS_RAW.splitlines()) + "</style>"
-
-TOX_RGB, SPAM_RGB = "192,57,43", "217,150,42"
+from illustrations import avatar, skyline, svg_uri
 
 
-def header_html():
-    return ('<div class="title" role="heading" aria-level="1">Kiểm duyệt bình luận tiếng Việt</div>'
-            '<div class="sub">Dán một bình luận để xem hệ thống đánh giá mức độ độc hại và spam. '
-            'Các mô hình được tự huấn luyện từ đầu trên dữ liệu công khai.</div>')
+PATHS = {
+    "talk": "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2ZM7 9h10M7 13h6",
+    "stack": "M3 4h18v13H3zM6 21h12M8 4v13M3 9h18M3 13h18",
+    "quote": "M11 6H4v7h4q0 4-4 5M21 6h-7v7h4q0 4-4 5",
+    "arrow": "M4 12h16M14 6l6 6-6 6",
+    "note": "M12 8v.1m0 3V16M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0Z",
+    "paper": "M5 20h14a2 2 0 0 0 2-2V8h-4M3 18V4h14v14a2 2 0 0 0 2 2M3 18a2 2 0 0 0 2 2M7 8h6M7 12h2v3H7zM12 12h1m-1 3h1",
+    "chat": "M14 15H8l-5 4V6a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2ZM19 9h1a1 1 0 0 1 1 1v11l-4-3h-6",
+    "bag": "M5 7h14l1 14H4L5 7Zm4 2V6a3 3 0 0 1 6 0v3",
+    "lock": "M6 10h12a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Zm2 0V7a4 4 0 0 1 8 0v3m-4 4v3",
+    "scan": "M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3M8 12l3 3 5-6",
+    "check": "M12 2 3 6v5c0 5 4 9 9 11 5-2 9-6 9-11V6zM8 12l3 3 5-6",
+    "warn": "M12 8v5m0 3v.2M10.5 4a1.75 1.75 0 0 1 3 0l8 14a1.75 1.75 0 0 1-1.5 2.5H4a1.75 1.75 0 0 1-1.5-2.5z",
+    "edit": "M13 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M17 4l3 3M9 12l9-9a2.1 2.1 0 0 1 3 3l-9 9-4 1z",
+    "chart": "M4 3v17h17M8 16v-4m5 4V5m5 11V9",
+}
 
 
-def empty_html():
-    return ('<div class="empty"><b>Kết quả sẽ hiện ở đây</b>'
-            'Nhập bình luận hoặc chọn một câu mẫu, rồi bấm Kiểm tra bình luận.</div>')
+def line(name, color="#102f37"):
+    return svg_uri(f'<path d="{PATHS[name]}" fill="none" stroke="{color}" stroke-width="1.8" '
+                   'stroke-linecap="round" stroke-linejoin="round"/>')
 
 
-def verdict_html(tox, spam):
-    if tox and spam:
-        cls, word, desc = "toxic", "Độc hại và spam", "Bình luận có dấu hiệu xúc phạm và cũng giống nội dung spam."
-    elif tox:
-        cls, word, desc = "toxic", "Độc hại", "Bình luận có dấu hiệu xúc phạm, công kích hoặc châm biếm."
-    elif spam:
-        cls, word, desc = "spam", "Spam", "Bình luận giống đánh giá spam: quảng cáo, lạc đề hoặc viết cho có."
+def icon(name, color="#102f37"):
+    return f'<img alt="" class="lv-icon" src="{line(name, color)}"/>'
+
+
+CSS = ("<style>:root{" + "".join(f'--{k}-icon:url("{line(k)}");' for k in PATHS)
+       + "".join(f'--face-{i}:url("{avatar(i)}");' for i in range(3)) + "}</style>")
+
+APP_NAME = "CommentLens"
+MARK = svg_uri("""
+<path d="M11 2h17a10 10 0 0 1 10 10v10a10 10 0 0 1-10 10H15L5 39v-9Q1 27 1 22V12A10 10 0 0 1 11 2Z" fill="#00745e"/>
+<circle cx="18" cy="16" r="8" fill="none" stroke="white" stroke-width="3.2"/>
+<path d="M24 22l6 6" fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round"/>
+<g fill="white"><circle cx="14" cy="16" r="1.2"/><circle cx="18" cy="16" r="1.2"/><circle cx="22" cy="16" r="1.2"/></g>
+""", "0 0 40 40")
+
+
+ART = skyline()
+
+
+def masthead():
+    return f'<div class="lv-brand"><img alt="" src="{MARK}">{APP_NAME}</div>'
+
+
+def intro(title, description):
+    return (f'<div class="lv-hero"><div><h1>{html.escape(title)}</h1>'
+            f'<p>{html.escape(description)}</p></div><img src="{ART}" alt=""></div>')
+
+
+def result_card(row):
+    toxic, spam = row["doc_hai"], row["spam"]
+    missing = toxic is None and spam is None
+    if missing:
+        title, tip = "Cần thêm nội dung", "Nhập ít nhất hai từ có chữ cái để kiểm tra."
+    elif toxic or spam:
+        title = "Nên xem lại"
+        tip = ("Kiểm tra xem nội dung quảng cáo có liên quan đến chủ đề đang bàn không."
+               if spam and not toxic else "Đọc thêm các câu xung quanh trước khi quyết định ẩn bình luận.")
     else:
-        cls, word, desc = "ok", "Bình thường", "Chưa thấy dấu hiệu độc hại hay spam."
-    return f'<div class="verdict {cls}"><div class="word">{word}</div><div class="desc">{desc}</div></div>'
+        title, tip = "Chưa thấy dấu hiệu", "Kết quả chỉ dựa trên câu bạn nhập."
+    symbol = "note" if missing else ("warn" if toxic or spam else "check")
+    tone = {"note": "#925300", "warn": "#ae3925", "check": "#006a54"}[symbol]
+    msg = (f'<div class="lv-verdict lv-{symbol}" role="status"><div>{icon(symbol, tone)}'
+           f'<strong>{title}</strong></div><p>{tip}</p></div>')
+    for label, value in [("Lời lẽ xúc phạm", toxic), ("Tin rác", spam)]:
+        if value is not None:
+            decision = '<b class="flag">Có dấu hiệu</b>' if value else '<b>Chưa phát hiện</b>'
+            msg += f'<div class="lv-line"><span>{label}</span>{decision}</div>'
+    return msg
 
 
-def _pill(kind, flag, conf=None, main=False):
-    cls = f"pill {'yes' if flag else 'no'} {kind}" + (" main" if main else "")
-    extra = f'<span class="pp">{conf:.0%}</span>' if conf is not None else ""
-    return f'<span class="{cls}">{"Có" if flag else "Không"}{extra}</span>'
-
-
-def models_html(tox_svm, tox_lstm, p_tox, spam_svm, spam_lstm, p_spam, spam_ens=None, tox_ens=None):
-    c_tox = p_tox if tox_lstm else 1 - p_tox          # độ chắc chắn của BiLSTM
-    c_spam = p_spam if spam_lstm else 1 - p_spam
-    if tox_ens is not None:
-        tox_svm_cell = _pill("tox", tox_svm, None, False)
-        tox_ens_cell = _pill("tox", tox_ens, None, True)
-        tox_main = "Ghép SVM+BiLSTM"
-    else:
-        tox_svm_cell = _pill("tox", tox_svm, None, True)
-        tox_ens_cell = '<span class="note">—</span>'
-        tox_main = "SVM"
-    if spam_ens is not None:
-        spam_ens_cell = _pill("spam", spam_ens, None, True)
-        spam_lstm_cell = _pill("spam", spam_lstm, c_spam, False)
-    else:
-        spam_ens_cell = '<span class="note">—</span>'
-        spam_lstm_cell = _pill("spam", spam_lstm, c_spam, True)
-    rows = (
-        f'<tr><th scope="row">Độc hại</th><td>{tox_svm_cell}</td>'
-        f'<td>{_pill("tox", tox_lstm, c_tox)}</td><td>{tox_ens_cell}</td></tr>'
-        f'<tr><th scope="row">Spam</th><td>{_pill("spam", spam_svm)}</td>'
-        f'<td>{spam_lstm_cell}</td><td>{spam_ens_cell}</td></tr>'
-    )
-    notes = [f"Viền đậm là mô hình dùng cho kết luận (Độc hại: {tox_main}; Spam: Ghép SVM+BiLSTM). Phần trăm là độ chắc chắn của BiLSTM."]
-    diff = [n for n, a, b in [("độc hại", tox_svm, tox_lstm), ("spam", spam_svm, spam_lstm)] if a != b]
-    if diff:
-        notes.append("SVM và BiLSTM chưa thống nhất về " + " và ".join(diff) + ".")
-    return ('<div class="panel"><div class="ptitle">Từng mô hình nhận định</div>'
-            '<table class="models"><thead><tr><th></th><th>SVM</th><th>BiLSTM</th><th>Ghép</th></tr></thead>'
-            f'<tbody>{rows}</tbody></table><p class="note">{" ".join(notes)}</p></div>')
+TOX_RGB, SPAM_RGB = "155,51,32", "255,207,98"
 
 
 def contributions(vec, clf, words, text):
@@ -141,12 +102,13 @@ def highlight_html(words, tox_c, spam_c):
             parts.append(html.escape(w))
             continue
         if st_t >= st_s:
-            rgb, a = TOX_RGB, 0.18 + 0.45 * st_t
+            rgb, a = TOX_RGB, 0.85 + 0.15 * st_t
             kinds.add("tox")
         else:
-            rgb, a = SPAM_RGB, 0.22 + 0.5 * st_s
+            rgb, a = SPAM_RGB, 0.45 + 0.5 * st_s
             kinds.add("spam")
-        parts.append(f'<span class="w" style="background:rgba({rgb},{a:.2f})">{html.escape(w)}</span>')
+        color = "#fff" if rgb == TOX_RGB else "#111"
+        parts.append(f'<span class="w" style="color:{color};background:rgba({rgb},{a:.2f})">{html.escape(w)}</span>')
     return " ".join(parts), kinds
 
 
@@ -154,18 +116,12 @@ def text_html(hl_html, kinds):
     if kinds:
         items = []
         if "tox" in kinds:
-            items.append(f'<span><i class="sw" style="background:rgba({TOX_RGB},.5)"></i>đẩy về độc hại</span>')
+            items.append(f'<span><i class="sw" style="background:rgba({TOX_RGB},.95)"></i>gợi ý lời lẽ xúc phạm</span>')
         if "spam" in kinds:
-            items.append(f'<span><i class="sw" style="background:rgba({SPAM_RGB},.55)"></i>đẩy về spam</span>')
+            items.append(f'<span><i class="sw" style="background:rgba({SPAM_RGB},.55)"></i>gợi ý tin rác</span>')
         legend = ('<div class="legend">' + "".join(items) + '</div>'
-                  '<p class="note">Màu càng đậm, từ đó càng ảnh hưởng đến kết quả của SVM.</p>')
+                  '<p class="note">Độ đậm thể hiện đóng góp của từ đơn vào điểm SVM, chưa tính cụm từ hoặc BiLSTM.</p>')
         title = "Từ ảnh hưởng đến kết quả của SVM"
     else:
         legend, title = "", "Câu sau khi làm sạch"
     return f'<div class="panel"><div class="ptitle">{title}</div><div class="hl">{hl_html}</div>{legend}</div>'
-
-
-def footer_html():
-    return ('<div class="foot">Mô hình độc hại học từ bình luận dưới các bài báo điện tử, mô hình spam học từ đánh giá '
-            'sản phẩm trên sàn thương mại điện tử. Với kiểu bình luận khác, hoặc khi câu mỉa mai, quá ngắn, '
-            'kết quả có thể sai.</div>')

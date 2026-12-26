@@ -1,263 +1,351 @@
-import json, os, re, unicodedata
-import joblib, numpy as np, pandas as pd, torch, torch.nn as nn
+"""Chạy từ thư mục gốc bằng python -m streamlit run src/app.py."""
+from pathlib import Path
+from html import escape
+import hashlib
+import io
+import time
+
+import pandas as pd
 import streamlit as st
-from paths import MODELS
-from ui_parts import (CSS, header_html, empty_html, verdict_html, models_html,
-                      text_html, footer_html, contributions, highlight_html)
 
-st.set_page_config(page_title="Kiểm duyệt bình luận", page_icon="💬", layout="centered")
-st.markdown(CSS, unsafe_allow_html=True)
+from result_stats import BATCH, SINGLE, statistics_panel
+from inference import analyze_frame, clean, evaluate, load_all
+from ui_parts import (APP_NAME, CSS, MARK, contributions, intro as intro_html, highlight_html, icon, masthead,
+                      result_card, text_html)
 
-
-# ---- Tiền xử lý: giống hệt prepare_data.py ----
-def clean(t):
-    t = unicodedata.normalize("NFC", str(t)).lower()
-    t = re.sub(r"https?://\S+|www\.\S+", " url ", t)
-    t = re.sub(r"(.)\1{2,}", r"\1", t)
-    return re.sub(r"\s+", " ", t).strip()
-
-
-# ---- Cấu trúc BiLSTM: giống train_scratch.py ----
-class BiLSTM(nn.Module):
-    def __init__(self, V, d, h, drop):
-        super().__init__()
-        self.emb = nn.Embedding(V, d, padding_idx=0)
-        self.lstm = nn.LSTM(d, h, batch_first=True, bidirectional=True)
-        self.drop = nn.Dropout(drop)
-        self.fc = nn.Linear(2 * h, 2)
-
-    def forward(self, x):
-        o, _ = self.lstm(self.emb(x))
-        o = o.masked_fill((x == 0).unsqueeze(-1), -1e9)
-        return self.fc(self.drop(o.max(dim=1).values))
+research = st.query_params.get("view") == "research"
+page = "Thực nghiệm" if research else "Kiểm tra bình luận"
+st.set_page_config(page_title=f"{APP_NAME} · {page}", page_icon=MARK, layout="wide")
+st.html(CSS)
+st.html(Path(__file__).with_name("interface.css"))
+with st.container(key="masthead"):
+    st.html(masthead())
+    with st.popover("Hướng dẫn", icon=":material/help_outline:", type="tertiary", key="guide"):
+        st.markdown("**Chọn đúng nơi đăng**")
+        st.write("Tin tức và mạng xã hội kiểm tra lời lẽ xúc phạm. Đánh giá sản phẩm chỉ tìm tin rác.")
+        st.markdown("**Kiểm tra nhiều câu**")
+        st.write("Mỗi dòng trong tệp CSV là một bình luận. Bạn cũng có thể dùng 7 câu mẫu có sẵn.")
+        st.markdown("**Đọc và lưu kết quả**")
+        st.write("Mở Thống kê kết quả để lọc và tải danh sách trước khi tải lại trang.")
 
 
-def _load_bilstm(path):
-    ck = torch.load(path, map_location="cpu", weights_only=True)
-    hp = ck["hp"]
-    m = BiLSTM(len(ck["vocab"]), hp["emb"], hp["hid"], hp["drop"])
-    m.load_state_dict(ck["state"])
-    m.eval()
-    return m, ck["vocab"], hp["maxlen"]
+@st.cache_resource(show_spinner="Đang chuẩn bị bộ lọc…")
+def models_for_session():
+    return load_all()
 
 
-@st.cache_resource
-def load_all():
-    svm = {t: joblib.load(f"{MODELS}/final/svm_{t}.joblib") for t in ["toxic", "spam"]}
-    lstm, ens = {}, {}
-    for t in ["toxic", "spam"]:
-        lstm[t] = _load_bilstm(f"{MODELS}/final/{t}_bilstm.pt")
-        ep = f"{MODELS}/final/ensemble_{t}.json"
-        if os.path.exists(ep):
-            with open(ep, encoding="utf-8") as f:
-                ens[t] = json.load(f)
-    if os.path.exists("models_social/final/svm_toxic.joblib"):
-        svm["toxic_social"] = joblib.load("models_social/final/svm_toxic.joblib")
-    if os.path.exists("models_social/final/toxic_bilstm.pt"):
-        lstm["toxic_social"] = _load_bilstm("models_social/final/toxic_bilstm.pt")
-    if os.path.exists("models_social/final/ensemble_toxic.json"):
-        with open("models_social/final/ensemble_toxic.json", encoding="utf-8") as f:
-            ens["toxic_social"] = json.load(f)
-    return svm, lstm, ens
+def intro(title, description):
+    st.html(f'<div class="lv-intro lv-compact"><div><h1>{escape(title)}</h1>'
+            f'<p>{escape(description)}</p></div></div>')
 
 
-svm, lstm, ens = load_all()
+def heading(name, label):
+    st.html(f'<div class="lv-title">{icon(name)}{label}</div>', width="content")
 
 
-def lstm_out(task, text):
-    m, vocab, maxlen = lstm[task]
-    ids = [vocab.get(w, 1) for w in text.split()][:maxlen] or [1]
-    with torch.no_grad():
-        lo = m(torch.tensor([ids]))
-        prob = torch.softmax(lo, dim=1)[0, 1].item()
-        logit_diff = (lo[0, 1] - lo[0, 0]).item()
-    return prob, logit_diff
+def example(text):
+    st.session_state.text = text
+    st.session_state.auto_run = bool(text)
 
 
-def ensemble_pred(task, svm_score, lstm_logit_diff):
-    cfg = ens.get(task)
-    if not cfg:
-        return None
-    zs = (svm_score - cfg["mu_svm"]) / (cfg["sd_svm"] or 1.0)
-    zl = (lstm_logit_diff - cfg["mu_lstm"]) / (cfg["sd_lstm"] or 1.0)
-    score = cfg["w_svm"] * zs + (1.0 - cfg["w_svm"]) * zl
-    return int(score >= cfg["threshold"])
+def reset_batch():
+    st.session_state.pop("batch_df", None)
+    st.session_state.pop("batch_key", None)
+    st.session_state.pop("batch_info", None)
 
 
-def lstm_batch(task, texts, bs=256):
-    m, vocab, maxlen = lstm[task]
-    X = [([vocab.get(w, 1) for w in t.split()][:maxlen] or [1]) for t in texts]
-    probs, diffs = [], []
-    with torch.no_grad():
-        for i in range(0, len(X), bs):
-            b = X[i:i + bs]
-            L = max(5, max(len(x) for x in b))
-            arr = np.zeros((len(b), L), dtype=np.int64)
-            for k, x in enumerate(b):
-                arr[k, :len(x)] = x
-            lo = m(torch.from_numpy(arr))
-            probs += torch.softmax(lo, dim=1)[:, 1].tolist()
-            diffs += (lo[:, 1] - lo[:, 0]).tolist()
-    return np.array(probs), np.array(diffs)
+NEWS, SOCIAL, PRODUCT = "Tin tức", "Mạng xã hội", "Đánh giá sản phẩm"
+NAMES = {"ViCTSD": NEWS, "ViHSD": SOCIAL}
+REVIEWS = [("Khen sản phẩm", "Giao hàng nhanh, sản phẩm đúng mô tả, shop tư vấn nhiệt tình"),
+           ("Quảng cáo", "Mua ngay giảm giá 50% liên hệ zalo để nhận ưu đãi nhé mọi người"),
+           ("Lời cảm ơn", "Cảm ơn bạn")]
+TALK = [("Đồng tình", "Tôi đồng ý với ý kiến này"),
+        ("Xúc phạm", "Bạn đúng là đồ ngu, chẳng hiểu gì cả"),
+        ("Góp ý", "Bài viết nên ghi rõ nguồn số liệu.")]
 
 
-def analyze(raw, toxic_key="toxic"):
-    c = clean(raw)
-    words = c.split()
-    r = {"raw": raw, "short": len(words) < 2}
-    tox_lstm_key = toxic_key if toxic_key in lstm else "toxic"
-    for task, sk, lk in [("toxic", toxic_key, tox_lstm_key), ("spam", "spam", "spam")]:
-        vec, clf = svm[sk]
-        X = vec.transform([c])
-        s_svm = float(clf.decision_function(X)[0])
-        r[task + "_svm"] = int(clf.predict(X)[0])
-        p, ld = lstm_out(lk, c)
-        r[task + "_p"] = p
-        r[task + "_lstm"] = int(p >= 0.5)
-        use_ens = (task == "spam") or (sk == "toxic_social" and sk in ens)
-        r[task + "_ens"] = ensemble_pred(sk if task == "toxic" else "spam", s_svm, ld) if use_ens else None
-    r["toxic_verdict"] = bool(r["toxic_ens"] if r["toxic_ens"] is not None else r["toxic_svm"])
-    r["spam_verdict"] = bool(r["spam_ens"] if r["spam_ens"] is not None else r["spam_lstm"])
-    zeros = [0.0] * len(words)
-    tox_c = contributions(*svm[toxic_key], words, c) if r["toxic_verdict"] else zeros
-    spam_c = contributions(*svm["spam"], words, c) if r["spam_verdict"] else zeros
-    r["hl"], r["kinds"] = highlight_html(words, tox_c, spam_c)
-    return r
+def source(prefix, models):
+    domains = [NEWS] + ([SOCIAL] if "toxic_social" in models else []) + [PRODUCT]
+    return st.radio("Nơi đăng bình luận", domains, horizontal=True, key=prefix+"_source",
+                    label_visibility="collapsed")
 
 
-def analyze_batch(raw_texts, toxic_key="toxic"):
-    cleaned = [clean(t) for t in raw_texts]
-    vec_t, clf_t = svm[toxic_key]
-    s_tox = clf_t.decision_function(vec_t.transform(cleaned))
-    if toxic_key == "toxic_social" and "toxic_social" in ens and "toxic_social" in lstm:
-        cfg_t = ens["toxic_social"]
-        _, ld_t = lstm_batch("toxic_social", cleaned)
-        zs_t = (s_tox - cfg_t["mu_svm"]) / (cfg_t["sd_svm"] or 1.0)
-        zl_t = (ld_t - cfg_t["mu_lstm"]) / (cfg_t["sd_lstm"] or 1.0)
-        tox_pred = ((cfg_t["w_svm"] * zs_t + (1.0 - cfg_t["w_svm"]) * zl_t) >= cfg_t["threshold"]).astype(int)
+def filters(prefix, domain):
+    if domain == PRODUCT:
+        st.html('<div class="lv-mode">Chỉ kiểm tra tin rác</div>', width="content")
+        return ("spam",), REVIEWS
+    key = "toxic_social" if domain == SOCIAL else "toxic"
+    extra = st.checkbox("Kiểm tra thêm tin rác", key=prefix+"_extra",
+                        help="Bình thường ứng dụng chỉ tìm lời lẽ xúc phạm. Bật tùy chọn này để tìm cả tin rác.")
+    if extra and prefix == "batch":
+        st.caption("Bộ lọc tin rác dành cho đánh giá sản phẩm nên có thể báo nhầm ở đây.")
+    return ((key, "spam"), REVIEWS) if extra else ((key,), TALK)
+
+
+def detail_panel(models, raw, details, ms):
+    with st.expander("Xem cách kiểm tra"):
+        st.write("SVM dựa vào các từ và cụm từ. BiLSTM đọc câu theo hai chiều để xét thêm ngữ cảnh. "
+                 "Cột cuối cho biết ứng dụng chọn kết quả nào.")
+        words = clean(raw).split()
+        colors = [[0.] * len(words), [0.] * len(words)]
+        table = []
+        for key, d in details.items():
+            spam = key == "spam"
+            label = "Tin rác" if spam else "Xúc phạm"
+            answer = ["Không", "Có"]
+            table.append({"Nội dung": label, "SVM": answer[d['svm'][0]],
+                          "BiLSTM": answer[d['net'][0]], "Kết quả": answer[d['verdict'][0]]})
+            if d['verdict'][0]:
+                colors[int(spam)] = contributions(*models[key][:2], words, clean(raw))
+        st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
+        st.caption(" · ".join(f"{r['Nội dung']} dùng {d['method']}" for r, d in zip(table, details.values()))
+                   + f" · {ms:.0f} ms")
+        hl, kinds = highlight_html(words, *colors)
+        if kinds:
+            st.html(text_html(hl, kinds))
+
+
+def single_panel(models):
+    current = st.session_state.get("single_source", NEWS)
+    if current == PRODUCT:
+        description = "Tìm dấu hiệu tin rác trong đánh giá sản phẩm"
     else:
-        tox_pred = clf_t.predict(vec_t.transform(cleaned)).astype(int)
+        target = "lời lẽ xúc phạm và tin rác" if st.session_state.get("single_extra") else "lời lẽ xúc phạm"
+        location = "trên mạng xã hội" if current == SOCIAL else "dưới bài báo"
+        description = f"Tìm {target} trong bình luận {location}"
+    st.html(intro_html("Kiểm tra bình luận", description))
+    editor, side = st.columns([1.64, 1], gap="medium")
+    with editor, st.container(key="editor"):
+        with st.container(key="editor_title", horizontal=True, vertical_alignment="center",
+                          horizontal_alignment="distribute"):
+            heading("edit", "Bình luận của bạn")
+            if st.session_state.get("text"):
+                st.button("Xóa", type="tertiary", icon=":material/close:", key="wipe",
+                          on_click=example, args=("",))
+        domain = source("single", models)
+        with st.container(key="compose"):
+            raw = st.text_area("Nội dung bình luận", key="text", height=168,
+                               label_visibility="collapsed",
+                               placeholder="Nhập bình luận có ít nhất hai từ…")
+            with st.container(key="actions", horizontal=True, vertical_alignment="center",
+                              horizontal_alignment="distribute"):
+                keys, examples = filters("single", domain)
+                go = st.button("Kiểm tra", type="primary", key="go",
+                               icon=":material/arrow_forward:", icon_position="right")
+        if len(keys) > 1:
+            st.caption("Bộ lọc tin rác học từ đánh giá sản phẩm nên có thể báo nhầm ở đây.")
+    with side, st.container(key="result"):
+        signature = (raw, keys)
+        if st.session_state.get("single_key") != signature:
+            st.session_state.pop("res", None)
+        auto = st.session_state.pop("auto_run", False)
+        if go or auto:
+            start = time.perf_counter()
+            rows, details = evaluate(models, [raw], keys)
+            st.session_state.single_key = signature
+            st.session_state.last_run = SINGLE
+            st.session_state.pop("stats_view", None)
+            st.session_state.res = (rows[0], details, (time.perf_counter()-start)*1000)
+        result = st.session_state.get("res")
+        if result is None:
+            heading("chat", "Thử câu mẫu")
+            st.html('<p class="lv-hint">Chọn một câu để xem kết quả ngay</p>')
+            with st.container(key="samples"):
+                for i, (name, text) in enumerate(examples):
+                    st.button(f"**{name}**  \n{text}", key=f"eg{i}", on_click=example,
+                              args=(text,), width="stretch")
+            return
+        row, details, ms = result
+        heading("scan", "Kết quả kiểm tra")
+        st.html(result_card(row))
+        if details:
+            detail_panel(models, raw, details, ms)
 
-    vec_s, clf_s = svm["spam"]
-    s_svm = clf_s.decision_function(vec_s.transform(cleaned))
-    _, ld_s = lstm_batch("spam", cleaned)
-    cfg = ens.get("spam")
-    if cfg:
-        zs = (s_svm - cfg["mu_svm"]) / (cfg["sd_svm"] or 1.0)
-        zl = (ld_s - cfg["mu_lstm"]) / (cfg["sd_lstm"] or 1.0)
-        spam_pred = ((cfg["w_svm"] * zs + (1.0 - cfg["w_svm"]) * zl) >= cfg["threshold"]).astype(int)
+
+def batch_panel(models):
+    intro("Kiểm tra nhiều bình luận", "Chọn nơi đăng, sau đó tải tệp CSV lên hoặc dùng danh sách mẫu")
+    with st.container(key="multi"):
+        upload, guide = st.columns([1.64, 1], gap="medium")
+        input_panel = upload.container(key="upload")
+        with input_panel:
+            heading("stack", "Danh sách bình luận")
+            domain = source("batch", models)
+            keys, _ = filters("batch", domain)
+            start_sample = st.session_state.pop("start_sample", False)
+            up = st.file_uploader("Tệp bình luận CSV", type=["csv"], key="csv", label_visibility="collapsed")
+            sample = None
+            if up is None:
+                if Path("vi_du.csv").is_file() and st.checkbox("Dùng 7 bình luận mẫu", key="use_demo"):
+                    sample = Path("vi_du.csv")
+                elif Path("data/raw/youtube_comments.csv").is_file() and st.checkbox("Dùng bình luận YouTube có sẵn"):
+                    sample = Path("data/raw/youtube_comments.csv")
+        output_panel = guide.container(key="file_help")
+        if up is None and not sample:
+            guide_for_csv(output_panel)
+            reset_batch()
+            return
+        with input_panel:
+            parsed = read_comments(up, sample)
+            if parsed is None:
+                guide_for_csv(output_panel)
+                return
+            df, col, file_hash = parsed
+            signature = (file_hash, col, keys)
+            if st.session_state.get("batch_key") != signature:
+                reset_batch()
+            run_batch = st.button(f"Kiểm tra {len(df)} bình luận", key="run_batch", type="primary",
+                                  icon=":material/arrow_forward:", icon_position="right")
+        if run_batch or (start_sample and sample == Path("vi_du.csv")):
+            with output_panel, st.spinner("Đang kiểm tra…"):
+                st.session_state.batch_df = analyze_frame(df, col, keys, models)
+                st.session_state.batch_key = signature
+                src = ("7 bình luận mẫu" if sample == Path("vi_du.csv") else
+                       "Bình luận YouTube" if sample else "Tệp của bạn")
+                st.session_state.batch_info = (df[col], domain, src)
+                st.session_state.last_run = BATCH
+                st.session_state.pop("stats_view", None)
+        out = st.session_state.get("batch_df")
+        with output_panel:
+            if out is None:
+                heading("talk", "Xem trước bình luận")
+                st.caption(f"Hiển thị {min(4, len(df))} trong {len(df)} dòng đã chọn")
+                for value in df[col].head(4):
+                    preview = value[:120] + ("…" if len(value) > 120 else "")
+                    st.html(f'<div class="lv-preview">{escape(preview) or "(Dòng trống)"}</div>')
+                return
+            heading("scan", "Kết quả kiểm tra")
+            readable = batch_summary(df[col], out, keys)
+            st.write("Mở **Thống kê kết quả** để xem biểu đồ và lọc những câu cần xem lại.")
+        with st.container(key="batch_results"):
+            heading("stack", "Kết quả từng bình luận")
+            batch_downloads(readable, out)
+
+
+def guide_for_csv(panel):
+    with panel:
+        heading("paper", "Chuẩn bị tệp trong Excel")
+        st.html('<ol class="lv-steps"><li>Đặt tên cột ở dòng đầu, ví dụ <b>Bình luận</b>.</li>'
+                '<li>Nhập mỗi bình luận vào một dòng.</li>'
+                '<li>Lưu dưới dạng <b>CSV UTF-8</b> để giữ dấu tiếng Việt.</li></ol>')
+        if Path("vi_du.csv").is_file():
+            template = Path("vi_du.csv").read_text(encoding="utf-8-sig")
+            st.download_button("Tải tệp mẫu", template.encode("utf-8-sig"), "binh_luan_mau.csv",
+                               "text/csv", icon=":material/download:")
+
+
+def read_comments(up, sample):
+    data = up.getvalue() if up is not None else sample.read_bytes()
+    try:
+        df = pd.read_csv(io.BytesIO(data), dtype=str, keep_default_na=False, encoding="utf-8-sig")
+        if df.empty:
+            raise ValueError("Tệp không có dữ liệu")
+    except (ValueError, UnicodeError, pd.errors.ParserError, pd.errors.EmptyDataError):
+        reset_batch()
+        st.error("Chưa đọc được tệp. Hãy đặt tên cột ở dòng đầu, kiểm tra các dòng và lưu lại dưới dạng CSV UTF-8.")
+        return
+    cols = list(df.columns)
+    first = next((i for i, c in enumerate(cols) if c.lower() in
+                  ["comment", "text", "content", "free_text", "bình luận"]), 0)
+    if sample == Path("vi_du.csv"):
+        col = "comment"
     else:
-        p_s, _ = lstm_batch("spam", cleaned)
-        spam_pred = (p_s >= 0.5).astype(int)
-
-    verdicts = [
-        "Độc hại + Spam" if (t and s) else "Độc hại" if t else "Spam" if s else "Bình thường"
-        for t, s in zip(tox_pred, spam_pred)
-    ]
-    return tox_pred, spam_pred, verdicts
+        col = st.selectbox("Cột nào chứa bình luận?", cols, index=first, key="col")
+    return df, col, hashlib.sha256(data).hexdigest()
 
 
-EXAMPLES = [
-    ("Khen sản phẩm", "Giao hàng nhanh, sản phẩm đúng mô tả, shop tư vấn nhiệt tình"),
-    ("Quảng cáo rao vặt", "Mua ngay giảm giá 50% liên hệ zalo để nhận ưu đãi nhé mọi người"),
-    ("Mỉa mai", "Các thánh cuồng vào biện hộ cái đi nào :)"),
-    ("Bức xúc về tin xấu", "Vụ án nghiêm trọng như vậy mà chỉ bị phạt nhẹ là sao hả trời?"),
-]
+def batch_summary(comments, out, keys):
+    counts = [("Tổng số", len(out)), ("Quá ngắn", int(out.ket_luan.eq("Không đủ dữ liệu").sum()))]
+    readable = pd.DataFrame({"Bình luận": comments})
+    for field, label, active in [("doc_hai", "Lời lẽ xúc phạm", any(k.startswith("toxic") for k in keys)),
+                                 ("spam", "Tin rác", "spam" in keys)]:
+        if active:
+            counts.append((label, int(out[field].sum())))
+            readable[label] = out[field].map({0:"Chưa phát hiện", 1:"Có dấu hiệu"}).fillna("Quá ngắn")
+    rows = "".join(f'<div class="lv-count"><span>{label}</span><b>{value:,}</b></div>'.replace(",", ".")
+                   for label, value in counts)
+    st.html(f'<div class="lv-batch">{rows}</div>')
+    return readable
 
 
-def use_example(t):
-    st.session_state["text"] = t
-    st.session_state["auto_run"] = True
+def batch_downloads(readable, out):
+    st.caption("Câu có dưới hai từ chứa chữ cái được ghi là “Quá ngắn”." +
+               (" Bảng chỉ hiện 100 dòng đầu." if len(out)>100 else ""))
+    st.dataframe(readable.head(100), hide_index=True, width="stretch")
+    st.download_button("Tải bảng kết quả", readable.to_csv(index=False).encode("utf-8-sig"),
+                       "binh_luan_da_kiem_tra.csv", "text/csv", icon=":material/download:")
+    with st.expander("Giữ lại tất cả cột trong tệp gốc"):
+        st.caption("Cột doc_hai và spam ghi 1 khi có cảnh báo, 0 khi chưa thấy dấu hiệu. Ô trống là chưa kiểm tra.")
+        st.download_button("Tải dữ liệu đầy đủ", out.to_csv(index=False).encode("utf-8-sig"),
+                           "ket_qua_kiem_duyet.csv", "text/csv")
 
 
-if "text" not in st.session_state:
-    st.session_state["text"] = ""
+def stats(label, row):
+    rate = 100 * row.TP / (row.TP + row.FN)
+    percentage = f"{rate:.1f}".replace(".", ",")
+    return (f'<div class="lv-stat">Bộ lọc từ {label.lower()}<big>{int(row.TP)} câu · {percentage}%</big>'
+            f'<div class="lv-track"><i style="width:{rate:.3f}%"></i></div>'
+            f'<small>Bỏ sót {int(row.FN)} câu &nbsp; · &nbsp; Báo nhầm {int(row.FP)} câu</small></div>')
 
-st.markdown(header_html(), unsafe_allow_html=True)
 
-toxic_key = "toxic"
-if "toxic_social" in svm:
-    domain = st.radio(
-        "Mô hình phân loại độc hại",
-        ["Tin tức (ViCTSD)", "Mạng xã hội (ViHSD)"],
-        horizontal=True,
-        help="Chọn bộ dữ liệu huấn luyện cho mô hình nhận diện bình luận độc hại.",
-    )
-    toxic_key = "toxic_social" if "Mạng xã hội" in domain else "toxic"
+def study():
+    intro("So sánh bộ lọc", "Cùng đọc một danh sách bình luận, bộ lọc nào tìm được nhiều câu vi phạm hơn?")
+    path = Path("results/cross_domain.csv")
+    if not path.exists():
+        st.info("Chưa có số liệu. Hãy chạy lại thí nghiệm theo hướng dẫn trong README.")
+        return
+    data = pd.read_csv(path)
+    main = data[data.train.isin(NAMES)]
+    with st.container(key="comparison"):
+        heading("chart", "Chọn nơi đăng bình luận")
+        test = st.radio("Nguồn của danh sách", ["ViHSD", "ViCTSD"], format_func=NAMES.get,
+                        horizontal=True, key="target", label_visibility="collapsed")
+        selected = main[main.test == test].set_index("train").loc[["ViCTSD","ViHSD"]]
+        a = selected.loc[test]
+        b = selected.drop(test).iloc[0]
+        total = f"{int(a.n):,}".replace(",", ".")
+        positive = f"{int(a.TP + a.FN):,}".replace(",", ".")
+        st.write(f"Trong **{total} bình luận** đã được người đọc đánh giá, có **{positive} câu vi phạm**. "
+                 "Dưới đây là số câu vi phạm mà mỗi bộ lọc tìm đúng.")
+        st.html('<div class="lv-compare">' + stats(NAMES[test], a) + stats(NAMES[b.name], b) + '</div>')
+        delta = int(a.FP - b.FP)
+        st.write(f"Bộ lọc từ {NAMES[test].lower()} phát hiện thêm **{int(a.TP-b.TP)} câu vi phạm** "
+                 f"{'nhưng báo nhầm thêm' if delta > 0 else 'và giảm số báo nhầm đi'} **{abs(delta)} câu**.")
+        st.caption("Báo nhầm là khi bộ lọc cảnh báo một bình luận đã được đánh giá là bình thường.")
+        with st.expander("Xem số liệu và cách thử nghiệm"):
+            st.write("ViCTSD gồm bình luận tin tức. ViHSD gồm bình luận mạng xã hội. Hai bộ lọc dùng cùng "
+                     "cách đếm từ và cụm từ (TF-IDF) và cùng thuật toán phân loại (SVM). "
+                     "Macro F1 là điểm trung bình của hai nhóm bình thường và vi phạm, càng gần 1 càng tốt.")
+            rows = [{"Nguồn học": k, "Macro F1": f"{r.macro_F1:.4f}", "Phát hiện đúng": int(r.TP),
+                     "Bỏ sót": int(r.FN), "Báo nhầm": int(r.FP), "Nhận đúng câu bình thường": int(r.TN)}
+                    for k, r in selected.iterrows()]
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+            st.caption("Đã loại một câu ViHSD trùng dữ liệu học. Hai nguồn khác nhau cả về văn phong và tiêu chí đánh giá.")
+            scores = data[data.train.str.startswith("ViHSD_6963_") & (data.test == test)].macro_F1
+            st.write(f"Với cùng 6.963 câu cho mỗi nguồn, điểm Macro F1 trung bình qua 5 lần lấy mẫu ViHSD là "
+                     f"**{scores.mean():.4f}** (độ lệch chuẩn {scores.std():.4f}). "
+                     f"Bộ lọc từ ViCTSD đạt **{selected.loc['ViCTSD'].macro_F1:.4f}**.")
+            st.download_button("Tải số liệu thử nghiệm", path.read_bytes(), "cross_domain.csv", "text/csv")
 
-tab_one, tab_batch = st.tabs(["Kiểm tra một bình luận", "Kiểm tra hàng loạt (CSV)"])
 
-with tab_one:
-    left, right = st.columns([1.05, 1], gap="large")
+# Trang trình bày riêng. Không đọc số liệu nghiên cứu khi người dùng kiểm tra bình luận.
+if research:
+    st.html('<div class="lv-research"></div>')
+    study()
+    if st.button("Về trang kiểm tra bình luận", key="back_home", icon=":material/arrow_back:"):
+        del st.query_params["view"]
+        st.rerun()
+    st.stop()
 
-    with left:
-        st.text_area("Bình luận cần kiểm tra", key="text", height=170,
-                     placeholder="Dán hoặc gõ một bình luận tiếng Việt vào đây")
-        go = st.button("Kiểm tra bình luận", type="primary")
-        st.markdown('<div class="eg-title">Hoặc thử một câu mẫu</div>', unsafe_allow_html=True)
-        cols = st.columns(2)
-        for i, (label, t) in enumerate(EXAMPLES):
-            cols[i % 2].button(label, key=f"eg{i}", on_click=use_example, args=(t,))
-
-    auto = st.session_state.pop("auto_run", False)
-    if go or auto:
-        txt = st.session_state["text"]
-        st.session_state["res"] = analyze(txt, toxic_key) if clean(txt) else None
-
-    with right:
-        res = st.session_state.get("res")
-        if res is None:
-            st.markdown(empty_html(), unsafe_allow_html=True)
-        else:
-            if res["raw"] != st.session_state["text"]:
-                st.markdown('<p class="stale">Bình luận đã thay đổi. Bấm Kiểm tra bình luận để cập nhật kết quả.</p>',
-                            unsafe_allow_html=True)
-            if res.get("short"):
-                st.markdown('<p class="stale">Bình luận quá ngắn (dưới 2 từ sau khi làm sạch), kết quả chỉ mang tính tham khảo.</p>',
-                            unsafe_allow_html=True)
-            tox = res["toxic_verdict"]
-            spam = res["spam_verdict"]
-            st.markdown(
-                verdict_html(tox, spam)
-                + models_html(res["toxic_svm"], res["toxic_lstm"], res["toxic_p"],
-                              res["spam_svm"], res["spam_lstm"], res["spam_p"],
-                              res["spam_ens"], res["toxic_ens"])
-                + text_html(res["hl"], res["kinds"]),
-                unsafe_allow_html=True)
-
-with tab_batch:
-    up = st.file_uploader("Tải lên file CSV chứa bình luận", type=["csv"])
-    use_yt = False
-    if up is None and os.path.exists("data/raw/youtube_comments.csv"):
-        use_yt = st.checkbox("Dùng thử tập bình luận YouTube đã thu thập (youtube_comments.csv)")
-    df_in = pd.read_csv(up) if up is not None else (
-        pd.read_csv("data/raw/youtube_comments.csv") if use_yt else None
-    )
-    if df_in is not None and not df_in.empty:
-        pref = [c for c in ["comment", "Comment", "text", "free_text", "content"] if c in df_in.columns]
-        col = st.selectbox("Cột chứa nội dung bình luận", list(df_in.columns),
-                           index=list(df_in.columns).index(pref[0]) if pref else 0)
-        if st.button("Phân tích toàn bộ file", type="primary", key="run_batch"):
-            texts = df_in[col].fillna("").astype(str).tolist()
-            t_pred, s_pred, verdicts = analyze_batch(texts, toxic_key)
-            out_df = df_in.copy()
-            out_df["doc_hai"] = t_pred
-            out_df["spam"] = s_pred
-            out_df["ket_luan"] = verdicts
-            st.session_state["batch_df"] = out_df
-        out_df = st.session_state.get("batch_df")
-        if out_df is not None:
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Tổng số", len(out_df))
-            c2.metric("Bình thường", int((out_df["ket_luan"] == "Bình thường").sum()))
-            c3.metric("Độc hại", int(out_df["doc_hai"].sum()))
-            c4.metric("Spam", int(out_df["spam"].sum()))
-            st.dataframe(out_df[[col, "doc_hai", "spam", "ket_luan"]].head(100), width="stretch")
-            st.download_button(
-                "Tải xuống kết quả CSV",
-                out_df.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig"),
-                file_name="ket_qua_kiem_duyet.csv",
-                mime="text/csv",
-            )
-
-st.markdown(footer_html(), unsafe_allow_html=True)
+tabs = st.tabs(["Một bình luận", "Nhiều bình luận", "Thống kê kết quả"])
+try:
+    models = models_for_session()
+except (FileNotFoundError, OSError):
+    st.error("Chưa mở được bộ lọc. Hãy kiểm tra xem bạn đã giải nén đầy đủ thư mục ứng dụng chưa.")
+    st.stop()
+with tabs[0]:
+    single_panel(models)
+with tabs[1]:
+    batch_panel(models)
+with tabs[2]:
+    statistics_panel(intro)
+st.html(f'<footer class="lv-footer">{icon("lock")} Bình luận được xử lý ngay trên máy của bạn</footer>')
