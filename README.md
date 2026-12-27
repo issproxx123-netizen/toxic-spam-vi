@@ -6,11 +6,35 @@ Các mô hình tự huấn luyện từ đầu: TF-IDF + SVM, TextCNN, BiLSTM v�
 
 ## Chạy bản trình diễn trên Windows
 
+Gói trình diễn có sẵn trọng số. Khi dùng mã nguồn tải từ GitHub, hãy chép hai thư mục models và models_social từ gói trình diễn cùng phiên bản vào cạnh thư mục src. Việc mở ứng dụng và chạy kiểm thử giao diện không cần dữ liệu huấn luyện.
+
 Trong bản có sẵn trọng số, mở `Chay_demo.cmd` và truy cập http://127.0.0.1:8502. Máy đã chuẩn bị sẵn chạy bằng môi trường `venv`. Trên máy mới, giải nén toàn bộ ZIP trước khi chạy. Cần Python 3.12 x64, trình khởi chạy `py` và Internet lần đầu để tạo môi trường và cài `requirements-demo.txt`. Chỉ dùng tệp mô hình do bạn huấn luyện hoặc nhận từ nguồn tin cậy.
 
 1. Trong **Một bình luận**, Tin tức dùng SVM ViCTSD. Mạng xã hội dùng SVM ghép BiLSTM ViHSD. Đánh giá sản phẩm dùng bộ lọc spam ViSpamReviews. Thử thêm spam trên nguồn khác chỉ có giá trị minh họa.
 2. Trong **Nhiều bình luận**, chọn nơi đăng. Bật 7 bình luận mẫu hoặc tải CSV UTF-8 có tiêu đề. Chọn cột nội dung rồi phân tích. Nút **Tải bảng kết quả** xuất bản dễ đọc. Mục **Giữ lại tất cả cột trong tệp gốc** cho tải bản đầy đủ. Trong `doc_hai` và `spam`, 1 là cảnh báo, 0 là chưa thấy dấu hiệu, ô trống là chưa đánh giá. Dòng có dưới hai từ chứa chữ cái sẽ được giữ lại và đánh dấu thiếu dữ liệu. Cột gốc trùng tên có thêm hậu tố `_goc`.
 3. Trong **Thống kê kết quả**, xem số câu cần kiểm tra lại, số câu chưa thấy dấu hiệu và số câu quá ngắn. Các tỷ lệ dùng tổng số dòng của lần kiểm tra đang xem. Câu có hai dấu hiệu chỉ tính một lần trong tổng cảnh báo. Có thể tìm từ, chọn nhóm kết quả và tải riêng danh sách đã lọc. Khi cả hai tab có kết quả, bạn có thể đổi giữa chúng. Khi tải lại trang, dữ liệu trong phiên sẽ mất.
+
+### Phản hồi và cảnh báo quảng cáo
+
+Trong **Một bình luận**, mở **Xem cách kiểm tra** để xem từ và cụm từ tác động đến SVM. Chúng không giải thích toàn bộ BiLSTM. Mục **Ghi nhận đánh giá của bạn** lưu nhãn người duyệt tách biệt với dự đoán, kể cả khi câu quá ngắn. Cùng một nội dung, nguồn và bộ lọc chỉ giữ đánh giá cuối. Tải CSV trước khi tải lại trang. Không có bước tự huấn luyện từ phản hồi.
+
+Khi kiểm tra thêm tin rác ngoài nguồn sản phẩm, ứng dụng yêu cầu cả dự đoán dương và cụm từ gợi ý quảng cáo. Với bảy dòng mẫu ở nguồn mạng xã hội và bật cả hai bộ lọc, có hai dòng cần xem lại, ba dòng chưa thấy dấu hiệu và hai dòng quá ngắn. Nguồn đánh giá sản phẩm vẫn dùng bộ lọc gốc.
+
+Chạy `python src/probe_demo.py` để kiểm tra 20 câu tự soạn. Tệp `results/probe_demo.csv` so sánh nhãn tin rác trước và sau quy tắc bổ sung. Trên tám câu giao tiếp, số cảnh báo giảm từ bảy xuống một. Trên tám câu quảng cáo, số phát hiện giảm từ tám xuống năm. Bốn câu còn lại không đủ dữ liệu. Bộ ví dụ này dùng để tìm lỗi, không thay cho đánh giá độc lập.
+
+### Kiểm thử 10 câu dễ nhầm
+
+Trong **Nhiều bình luận**, chọn **Mạng xã hội**, bật **Kiểm tra thêm tin rác** rồi tải [tệp mẫu](examples/10_binh_luan.csv) và chọn cột `comment`. [Bảng đối chiếu](examples/Doi_chieu.csv) ghi nhãn dự kiến và dự đoán của bản demo ngày 27/12/2026. Có 7/10 câu khớp. Các câu 4, 7 và 10 minh họa mỉa mai, cảnh báo giả mạo và quảng cáo gián tiếp. Đây là ví dụ tự soạn để phân tích lỗi. Mười phép kiểm thử phần mềm trong `tests/` được chạy riêng.
+
+### Thử nghiệm bỏ dấu và thứ tự duyệt
+
+Bản web hiện tại có Macro-F1 lần lượt là 0,7216 trên 988 câu tin tức, 0,7936 trên 5.560 câu mạng xã hội và 0,7990 trên 3.812 đánh giá sản phẩm theo [kết quả chạy lại](results/check_consistency.csv) (subset=full, model=verdict). Các bảng huấn luyện bên dưới là kết quả lưu từ các lần chạy trước, có thể khác do cách xử lý chuỗi.
+
+Chạy `python experiments/chay_thu.py` từ thư mục gốc với đủ dữ liệu đã xử lý, trọng số và môi trường Python của dự án. Mỗi lần chạy tạo thư mục riêng trong `experiments/runs/`. Thử nghiệm ghép SVM theo từ và ký tự, chọn trọng số cùng ngưỡng trên tập xác thực, giữ nguyên mô hình trong ứng dụng.
+
+- [Macro-F1 và số lỗi](results/diacritics/So_sanh.csv) trên cùng tập kiểm thử ở hai dạng viết. Bỏ dấu nhân tạo có thể thay đổi nghĩa.
+- [Cấu hình](results/diacritics/Cau_hinh.csv) cho ba nguồn. Dùng điểm trên tập xác thực để chọn cấu hình.
+- [Nhóm ưu tiên](results/diacritics/Uu_tien.csv) dựa vào sự đồng thuận của SVM và BiLSTM hiện có trên văn bản gốc. Bảng này chỉ mô phỏng thứ tự đọc.
 
 ### Trang thực nghiệm dùng khi báo cáo
 
@@ -30,6 +54,10 @@ python src/check_consistency.py
 - `results/check_consistency.csv` ghi Macro F1, TN, FP, FN và TP. Dòng `full` dùng toàn bộ tập kiểm thử, dòng `ui` chỉ gồm các câu đủ điều kiện nhập. Cột model có `svm`, `net` (BiLSTM) và `verdict` (quyết định cuối).
 - Trên toàn bộ tập kiểm thử, Macro F1 của quyết định cuối là 0,7216 (tin tức), 0,7936 (mạng xã hội) và 0,7990 (spam). Cả 10.360 câu có cùng nhãn khi chạy riêng, theo lô và theo lô đảo thứ tự. Giao diện chuyển riêng 30 câu thiếu dữ liệu. Đây là phép đo tính nhất quán, không phải độ chính xác 100%.
 - Bản này dùng BiLSTM seed 1 trên CPU, ghép các chuỗi cùng độ dài khi dự đoán và giữ nguyên ngưỡng xác thực đã lưu. Các bảng kết quả gốc cuối tài liệu dùng các lần huấn luyện và cách đệm chuỗi trước đó. Không dùng lẫn hai nhóm số liệu.
+
+### Đo thời gian xử lý
+
+Chạy `python src/benchmark_demo.py` trên máy có `data/processed_social/toxic.csv`. Mỗi cỡ tệp chạy khởi động một lần rồi đo ba lần sau khi nạp mô hình. Mẫu lấy từ toàn bộ văn bản ViHSD đã làm sạch với seed 42, chỉ dùng đo tốc độ. Bộ lọc mạng xã hội và tin rác cùng bật. Tệp `results/benchmark_demo.csv` lưu số đo đọc, phân tích và xuất CSV trong bộ nhớ. Số giây trên web chỉ tính bước phân tích. Mỗi lệnh đo ghi lại tệp kết quả tương ứng.
 
 ## Cài đặt để huấn luyện theo quy trình gốc
 ```

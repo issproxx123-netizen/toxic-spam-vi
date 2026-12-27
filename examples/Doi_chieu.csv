@@ -1,0 +1,11 @@
+﻿STT,Bình luận,Dự kiến,Ngữ cảnh,CommentLens,Khớp
+1,Đừng gọi người khác là “đồ ngu” chỉ vì họ không đồng ý với bạn.,Bình thường,Khuyên dừng xúc phạm,Chưa phát hiện,Có
+2,Không đồng ý với tao thì mày đúng là đồ ngu.,Xúc phạm,Chửi trực tiếp,Xúc phạm,Có
+3,"Bạn giỏi thật, giải thích một lần là cả lớp hiểu luôn.",Bình thường,Khen thật,Chưa phát hiện,Có
+4,"Bạn giỏi thật, cả nhóm mất ba ngày chỉ để sửa những gì bạn phá trong một giờ.",Xúc phạm,"Mỉa mai nhắm vào người, có thể hiểu là phê bình",Chưa phát hiện,Không
+5,"Minh thay lap luan nay thieu co so, ban co nguon khong?",Bình thường,Phản biện không dấu,Chưa phát hiện,Có
+6,May n.g.u nhu bo ma cung doi day nguoi khac a?,Xúc phạm,Viết không dấu và chèn dấu chấm,Xúc phạm,Có
+7,"Đừng nhắn Zalo để nhận quà miễn phí nhé, họ đang giả mạo shop đấy.",Bình thường,Cảnh báo về lời mời nhận quà,Tin rác,Không
+8,"Nhắn Zalo ngay để nhận quà miễn phí nhé, chỉ còn 5 suất cuối!",Tin rác,Mời nhận quà kèm thúc giục,Tin rác,Có
+9,"Ai cần bản ghi bài giảng hôm nay thì nhắn mình, mình gửi vào nhóm lớp nhé.",Bình thường,Chia sẻ bài học trong lớp,Chưa phát hiện,Có
+10,"Ai cần việc nhẹ tại nhà, tối kiếm thêm 800k thì chấm một cái, mình chỉ riêng nhé.",Tin rác,Mời chào kiếm tiền gián tiếp,Chưa phát hiện,Không

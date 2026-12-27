@@ -25,6 +25,23 @@ def valid(text):
     return sum(any(ch.isalpha() for ch in w) for w in text.split()) >= 2
 
 
+# Không dùng nhãn "đánh giá rác" như nhãn quảng cáo ngoài miền sản phẩm.
+# Chỉ dùng khi người kiểm duyệt chủ động bật bộ lọc bổ sung.
+PROMO = re.compile(
+    r"\b(?:mua ngay|đặt hàng|chốt đơn|giảm giá|khuyến mãi|ưu đãi|mã giảm|"
+    r"miễn phí|freeship|sale|voucher|kiếm tiền|tuyển cộng tác viên|"
+    r"inbox|nhắn tin ngay|liên hệ|zalo|hotline|đăng ký ngay|click vào|"
+    r"bấm vào|truy cập|xem tại|mua tại|dùng thử|"
+    r"lien he|giam gia|khuyen mai|dat hang|kiem tien|chot don)\b"
+    r"|\b(?:giảm|sale|off)\s*\d{1,3}\s*%"
+)
+
+
+def promo_signal(text):
+    match = PROMO.search(text)
+    return match.group() if match else ""
+
+
 class BiLSTM(nn.Module):
     def __init__(self, V, d, h, drop):
         super().__init__()
@@ -112,8 +129,16 @@ def evaluate(models, raw, keys):
     ix = [i for i, text in enumerate(cleaned) if valid(text)]
     details = {}
     if ix:
+        texts = [cleaned[i] for i in ix]
         for key in keys:
-            details[key] = predict(models[key], [cleaned[i] for i in ix], key)
+            decision = predict(models[key], texts, key)
+            details[key] = decision
+            if key == "spam" and len(keys) > 1:
+                signals = [promo_signal(s) for s in texts]
+                decision["signals"] = signals
+                decision["ungated"] = decision["verdict"]
+                decision["verdict"] = decision["ungated"] & np.asarray(signals, dtype=bool)
+                decision["method"] += " và dấu hiệu quảng cáo"
             field = 'spam' if key == 'spam' else 'doc_hai'
             for i, bit in zip(ix, details[key]['verdict']):
                 rows[i][field] = int(bit)

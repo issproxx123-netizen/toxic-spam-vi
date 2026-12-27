@@ -25,7 +25,7 @@ class Demo(unittest.TestCase):
         self.assertFalse(a.exception)
         df = a.session_state.batch_df
         self.assertEqual(df.doc_hai[:3].tolist(), [0, 0, 0])
-        self.assertEqual(df.spam[:3].tolist(), [0, 1, 1])
+        self.assertEqual(df.spam[:5].tolist(), [0, 1, 0, 0, 0])
         self.assertEqual(df.ket_luan.eq("Không đủ dữ liệu").sum(), 2)
         a.radio(key='single_source').set_value('Mạng xã hội').run()
         a.checkbox(key='single_extra').check().run()
@@ -91,13 +91,16 @@ class Demo(unittest.TestCase):
         a.button(key="try_stats").click().run()
         self.assertFalse(a.exception)
         self.assertEqual(len(a.dataframe[-1].value), 7)
-        for label, n in [("Cần xem lại", 4), ("Chưa thấy dấu hiệu", 1),
+        for label, n in [("Cần xem lại", 2), ("Chưa thấy dấu hiệu", 3),
                          ("Quá ngắn", 2), ("Lời lẽ xúc phạm", 1),
-                         ("Tin rác", 4), ("Cả hai dấu hiệu", 1)]:
+                         ("Tin rác", 1), ("Cả hai dấu hiệu", 0)]:
             a.selectbox(key="stats_filter").set_value(label).run()
             self.assertFalse(a.exception)
-            self.assertEqual(len(a.dataframe[-1].value), n)
-        a.selectbox(key="stats_filter").set_value("Cần xem lại").run()
+            if n:
+                self.assertEqual(len(a.dataframe[-1].value), n)
+            else:
+                self.assertFalse(any(b.key == "stats_download" for b in a.get("download_button")))
+        a.selectbox(key="stats_filter").set_value("Chưa thấy dấu hiệu").run()
         a.text_input(key="stats_search").set_value("CẢM ƠN").run()
         self.assertEqual(a.dataframe[-1].value["STT"].tolist(), [3])
         a.text_input(key="stats_search").set_value("[.*").run()

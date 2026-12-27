@@ -9,7 +9,12 @@ set "OMP_NUM_THREADS=3"
 set "STREAMLIT_SERVER_SHOW_EMAIL_PROMPT=false"
 set "URL=http://127.0.0.1:8502"
 set "PY=venv\Scripts\python.exe"
-if not exist "models\final\svm_toxic.joblib" goto :models
+for %%F in (models\final\svm_toxic.joblib models\final\toxic_bilstm.pt models\final\svm_spam.joblib models\final\spam_bilstm.pt models\final\ensemble_spam.json models_social\final\svm_toxic.joblib models_social\final\toxic_bilstm.pt models_social\final\ensemble_toxic.json) do (
+    if not exist "%%F" (
+        echo Thieu tep %%F
+        goto :models
+    )
+)
 if exist "%PY%" goto :check
 echo Can Python 3.12 va Internet cho lan cai dau tien.
 py -3.12 -m venv venv || goto :error

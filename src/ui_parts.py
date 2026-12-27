@@ -91,6 +91,15 @@ def contributions(vec, clf, words, text):
     return out
 
 
+def positive_terms(vec, clf, text, limit=3):
+    """Chỉ chọn đặc trưng hiện diện, theo đóng góp vào điểm SVM."""
+    x = vec.transform([text]).tocoo()
+    effects = {int(j): float(v) * float(clf.coef_[0, j]) for j, v in zip(x.col, x.data)}
+    terms = set(vec.build_analyzer()(text))
+    scored = [(effects.get(vec.vocabulary_.get(term), 0.), term) for term in terms]
+    return [term for score, term in sorted(scored, reverse=True) if score > 0][:limit]
+
+
 def highlight_html(words, tox_c, spam_c):
     mt = max([c for c in tox_c if c > 0], default=0)
     ms = max([c for c in spam_c if c > 0], default=0)

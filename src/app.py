@@ -10,7 +10,7 @@ import streamlit as st
 
 from result_stats import BATCH, SINGLE, statistics_panel
 from inference import analyze_frame, clean, evaluate, load_all
-from ui_parts import (APP_NAME, CSS, MARK, contributions, intro as intro_html, highlight_html, icon, masthead,
+from ui_parts import (APP_NAME, CSS, MARK, contributions, positive_terms, intro as intro_html, highlight_html, icon, masthead,
                       result_card, text_html)
 
 research = st.query_params.get("view") == "research"
@@ -49,6 +49,7 @@ def example(text):
 
 
 def reset_batch():
+    st.session_state.pop("batch_seconds", None)
     st.session_state.pop("batch_df", None)
     st.session_state.pop("batch_key", None)
     st.session_state.pop("batch_info", None)
@@ -78,8 +79,46 @@ def filters(prefix, domain):
     extra = st.checkbox("Kiểm tra thêm tin rác", key=prefix+"_extra",
                         help="Bình thường ứng dụng chỉ tìm lời lẽ xúc phạm. Bật tùy chọn này để tìm cả tin rác.")
     if extra and prefix == "batch":
-        st.caption("Bộ lọc tin rác dành cho đánh giá sản phẩm nên có thể báo nhầm ở đây.")
+        st.caption(EXTRA_NOTE)
     return ((key, "spam"), REVIEWS) if extra else ((key,), TALK)
+
+
+EXTRA_NOTE = ("Chỉ cảnh báo tin rác khi bộ lọc sản phẩm và dấu hiệu quảng cáo cùng xuất hiện. "
+              "Có thể bỏ sót quảng cáo viết gián tiếp.")
+
+
+def feedback_panel(raw, domain, keys, row):
+    """Mỗi người duyệt giữ một nhãn đối chiếu cho mỗi nội dung và cấu hình trong phiên."""
+    reviews = st.session_state.setdefault("reviews", {})
+    signature = (domain, keys, raw)
+    if st.session_state.get("review_key") != signature:
+        st.session_state.review_key = signature
+        st.session_state.pop("corrected_label", None)
+    choices = ["Bình thường"]
+    if domain != PRODUCT:
+        choices.append("Xúc phạm")
+    if "spam" in keys:
+        choices.append("Tin rác")
+    if len(keys) == 2:
+        choices.append("Xúc phạm và tin rác")
+    choices.append("Chưa đủ ngữ cảnh")
+    with st.expander("Ghi nhận đánh giá của bạn"):
+        st.caption("Chỉ lưu trong phiên này. Tải CSV trước khi đóng trang. Phản hồi không tự thay đổi mô hình.")
+        previous = reviews.get(signature, {}).get("nguoi_duyet")
+        label = st.selectbox("Bạn đánh giá câu này thế nào?", choices,
+                             index=choices.index(previous) if previous else None,
+                             key="corrected_label", placeholder="Chọn kết quả")
+        if st.button("Lưu đánh giá", key="save_review", disabled=label is None):
+            reviews[signature] = dict(nguon=domain, bo_loc="+".join(keys), binh_luan=raw,
+                                      may_du_doan=row["ket_luan"], nguoi_duyet=label)
+        if signature in reviews:
+            st.caption("Đã lưu cho câu này · " + reviews[signature]["nguoi_duyet"])
+        if reviews:
+            frame = pd.DataFrame(reviews.values())
+            frame["binh_luan"] = frame.binh_luan.map(
+                lambda s: "'" + s if s.lstrip().startswith(("=", "+", "-", "@")) else s)
+            st.download_button(f"Tải {len(reviews)} đánh giá", frame.to_csv(index=False).encode("utf-8-sig"),
+                               "phan_hoi_CommentLens.csv", "text/csv", key="export_reviews")
 
 
 def detail_panel(models, raw, details, ms):
@@ -100,6 +139,21 @@ def detail_panel(models, raw, details, ms):
         st.dataframe(pd.DataFrame(table), hide_index=True, width="stretch")
         st.caption(" · ".join(f"{r['Nội dung']} dùng {d['method']}" for r, d in zip(table, details.values()))
                    + f" · {ms:.0f} ms")
+        for key, d in details.items():
+            if "signals" in d:
+                if d["signals"][0]:
+                    st.text("Dấu hiệu quảng cáo tìm thấy trong câu: “" + d["signals"][0] + "”.")
+                elif d["ungated"][0]:
+                    st.caption("Bộ lọc sản phẩm nghi ngờ tin rác. Câu thiếu dấu hiệu quảng cáo nên ứng dụng bỏ cảnh báo này.")
+            if d["verdict"][0]:
+                terms = positive_terms(*models[key][:2], clean(raw))
+                label = "Tin rác" if key == "spam" else "Xúc phạm"
+                if terms:
+                    st.text(label + " · Từ và cụm từ làm tăng điểm SVM: " + ", ".join(terms))
+                if d["svm"][0] != d["net"][0]:
+                    st.caption(label + " · Hai mô hình cho kết quả khác nhau. Nên đọc cả đoạn hội thoại.")
+        if len(words) > 128:
+            st.caption("Câu dài. BiLSTM chỉ đọc 128 phần đầu, SVM xét toàn bộ nội dung.")
         hl, kinds = highlight_html(words, *colors)
         if kinds:
             st.html(text_html(hl, kinds))
@@ -133,7 +187,7 @@ def single_panel(models):
                 go = st.button("Kiểm tra", type="primary", key="go",
                                icon=":material/arrow_forward:", icon_position="right")
         if len(keys) > 1:
-            st.caption("Bộ lọc tin rác học từ đánh giá sản phẩm nên có thể báo nhầm ở đây.")
+            st.caption(EXTRA_NOTE)
     with side, st.container(key="result"):
         signature = (raw, keys)
         if st.session_state.get("single_key") != signature:
@@ -160,6 +214,7 @@ def single_panel(models):
         st.html(result_card(row))
         if details:
             detail_panel(models, raw, details, ms)
+        feedback_panel(raw, domain, keys, row)
 
 
 def batch_panel(models):
@@ -197,7 +252,9 @@ def batch_panel(models):
                                   icon=":material/arrow_forward:", icon_position="right")
         if run_batch or (start_sample and sample == Path("vi_du.csv")):
             with output_panel, st.spinner("Đang kiểm tra…"):
+                start = time.perf_counter()
                 st.session_state.batch_df = analyze_frame(df, col, keys, models)
+                st.session_state.batch_seconds = time.perf_counter() - start
                 st.session_state.batch_key = signature
                 src = ("7 bình luận mẫu" if sample == Path("vi_du.csv") else
                        "Bình luận YouTube" if sample else "Tệp của bạn")
@@ -215,6 +272,9 @@ def batch_panel(models):
                 return
             heading("scan", "Kết quả kiểm tra")
             readable = batch_summary(df[col], out, keys)
+            seconds = st.session_state.batch_seconds
+            timing = f"{seconds * 1000:.0f} ms" if seconds < 1 else f"{seconds:.2f} giây".replace(".", ",")
+            st.caption(f"Thời gian phân tích {len(out)} dòng · {timing}")
             st.write("Mở **Thống kê kết quả** để xem biểu đồ và lọc những câu cần xem lại.")
         with st.container(key="batch_results"):
             heading("stack", "Kết quả từng bình luận")
@@ -331,6 +391,18 @@ def study():
 if research:
     st.html('<div class="lv-research"></div>')
     study()
+    benchmark = Path("results/benchmark_demo.csv")
+    if benchmark.is_file():
+        with st.expander("Thời gian xử lý 100 đến 10.000 bình luận"):
+            data = pd.read_csv(benchmark)
+            st.write("Dữ liệu mạng xã hội có bật kiểm tra thêm tin rác. Mỗi cỡ tệp được chạy thử một lần, "
+                     "sau đó đo ba lần và lấy trung vị trên CPU với ba luồng PyTorch.")
+            st.dataframe(pd.DataFrame({
+                "Số dòng":data.rows, "Quá ngắn":data.excluded,
+                "Thời gian (giây)":data.median_s.round(3), "Dòng/giây":data.rows_per_s.round().astype(int)
+            }), hide_index=True, width="stretch")
+            st.caption("Tính cả đọc và xuất CSV trong bộ nhớ. Không tính nạp mô hình, truyền tệp và hiển thị trang.")
+            st.download_button("Tải số đo từng lần", benchmark.read_bytes(), "benchmark_demo.csv", "text/csv")
     if st.button("Về trang kiểm tra bình luận", key="back_home", icon=":material/arrow_back:"):
         del st.query_params["view"]
         st.rerun()
